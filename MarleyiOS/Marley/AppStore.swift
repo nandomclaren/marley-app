@@ -4,6 +4,15 @@ import MarleyCore
 
 enum AppTab: Hashable { case fluxo, contas, budget, reflect, ia }
 
+/// Uma linha das listas: a transação, ou a compra dividida inteira (partes somadas).
+struct DisplayRow: Identifiable {
+    let txn: Txn
+    var parts: [Txn]
+    var balance: Double?
+    var id: Int { txn.id }
+    var net: Double { parts.reduce(0) { $0 + $1.net } }
+}
+
 enum SyncStatus: Equatable {
     case unconfigured, idle, syncing, synced, error(String), blocked([String])
 }
@@ -257,6 +266,49 @@ final class AppStore {
         }
     }
     func delete(_ ids: Set<Int>) { edit { Ledger.delete(&$0, ids: ids) } }
+
+    // MARK: Transferências e compras divididas
+
+    func saveTransfer(replacing existing: [Txn], date: String, from: String, to: String, amount: Double, desc: String, notes: String) {
+        let fresh = existing.compactMap { data.txn($0.id) }
+        edit { Groups.saveTransfer(&$0, replacing: fresh, date: date, from: from, to: to, amount: amount, desc: desc, notes: notes) }
+    }
+    func saveSplit(replacing existing: [Txn], date: String, desc: String, acct: String, notes: String, isIncome: Bool, uncertain: Bool,
+                   lines: [Groups.SplitLine], recurring: Bool = false) {
+        let fresh = existing.compactMap { data.txn($0.id) }
+        let single = lines.count == 1 ? lines[0].cat : nil
+        let change = {
+            self.edit { d in
+                Groups.saveSplit(&d, replacing: fresh, date: date, desc: desc, acct: acct, notes: notes, isIncome: isIncome, uncertain: uncertain, lines: lines)
+                if recurring, lines.count == 1, let id = fresh.first?.id { d.update(id) { $0.recurring = true } }
+            }
+        }
+        if let single { withImpact(cat: single, month: String(date.prefix(7)), change) } else { change() }
+    }
+    func deleteGroup(_ t: Txn) { edit { Groups.delete(&$0, t) } }
+    /// Partes de uma compra dividida (vazio para transações simples), para as listas.
+    func splitParts(_ t: Txn) -> [Txn] {
+        guard let k = t.splitKey else { return [] }
+        return cached("splits") { Dictionary(grouping: data.txns.filter(\.isSplit), by: { $0.splitKey! }).mapValues { $0.sorted { $0.id < $1.id } } }[k] ?? []
+    }
+    /// A outra conta de uma transferência.
+    func transferCounterpart(_ t: Txn) -> Txn? {
+        guard let k = t.transferKey else { return nil }
+        return cached("transfers") { Dictionary(grouping: data.txns.filter(\.isTransfer), by: { $0.transferKey! }) }[k]?.first { $0.id != t.id }
+    }
+    /// Uma linha por compra dividida (na posição da 1ª parte, com o saldo depois da última); o resto como está.
+    func displayRows(_ rows: [Ledger.RunningRow]) -> [DisplayRow] {
+        var out: [DisplayRow] = []
+        var index: [String: Int] = [:]
+        for r in rows {
+            if let k = r.txn.splitKey {
+                if let i = index[k] { out[i].parts.append(r.txn); out[i].balance = r.total; continue }
+                index[k] = out.count
+            }
+            out.append(DisplayRow(txn: r.txn, parts: [r.txn], balance: r.total))
+        }
+        return out
+    }
     /// Edição com escopo para recorrentes (só esta / esta e as futuras / todas).
     func updateTransaction(_ original: Txn, with e: TxnEdit, scope: RecurringScope) {
         // como no web: a categoria nova (ou a antiga, se ficou sem), no mês da transação
@@ -270,10 +322,16 @@ final class AppStore {
     func toggleCleared(_ id: Int) -> Bool {
         guard let t = data.txn(id), !t.locked else { return true }
         if !t.cleared && t.date > today { return false }
-        edit { $0.update(id) { $0.cleared.toggle() } }
+        // compra dividida = uma linha no banco: as partes ficam cleared juntas
+        let value = !t.cleared, targets = Groups.clearTargets(data, t).filter { !$0.locked }
+        edit { d in for x in targets { d.update(x.id) { $0.cleared = value } } }
         return true
     }
-    func clear(_ id: Int, on date: String) { edit { $0.update(id) { $0.date = date; $0.cleared = true } } }
+    func clear(_ id: Int, on date: String) {
+        guard let t = data.txn(id) else { return }
+        let targets = Groups.clearTargets(data, t).filter { !$0.locked }
+        edit { d in for x in targets { d.update(x.id) { $0.date = date; $0.cleared = true } } }
+    }
     func setBudget(_ month: String, _ cat: String, _ value: Double) { edit { $0.setBudget(month, cat, value) } }
     func moveMoney(from: String, to: String, amount: Double) { edit { Ledger.moveMoney(&$0, month: selectedMonth, from: from, to: to, amount: amount) } }
     func reconcileConfirmed(_ acct: String) { edit { Ledger.lockCleared(&$0, acct) } }

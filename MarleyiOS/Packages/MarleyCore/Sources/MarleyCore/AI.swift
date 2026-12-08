@@ -23,6 +23,8 @@ public enum AI {
         if t.cleared && !t.locked { flags += "C" }
         if t.recurring || ["fixed", "salary", "critical"].contains(t.style) { flags += "R" }
         if t.isUncertain { flags += "W" }
+        if t.isTransfer { flags += "T" }
+        if t.isSplit { flags += "D" }
         return "\(t.id)|\(t.date)|\(clean(t.desc))|\(t.acct)|\(val)|\(clean(t.cat))|\(flags)|\(clean(t.notes))"
     }
     static let header = "id|data|descrição|conta|valor|categoria|marcas|notas"

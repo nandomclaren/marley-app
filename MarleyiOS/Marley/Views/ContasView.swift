@@ -17,7 +17,7 @@ struct ContasView: View {
         let today = store.today
         let overdueCount = Ledger.overdue(store.data, today: today, acct: acct).count
         let s = store.accountSummary(acct)
-        let rows = store.accountRows(acct, store.selectedMonth).filter { !hideCleared || (!$0.txn.cleared && !$0.txn.locked) }
+        let rows = store.displayRows(store.accountRows(acct, store.selectedMonth)).filter { !hideCleared || (!$0.txn.cleared && !$0.txn.locked) }
         let future = rows.filter { $0.txn.date > today }.reversed()
         let past = rows.filter { $0.txn.date <= today }.reversed()
         let days = Dictionary(grouping: past, by: { $0.txn.date })
@@ -82,11 +82,11 @@ struct ContasView: View {
         }
     }
 
-    func row(_ r: Ledger.RunningRow) -> some View { txnRow(r.txn, balance: r.total, showDate: false) }
+    func row(_ r: DisplayRow) -> some View { txnRow(r.txn, balance: r.balance, showDate: false, parts: r.parts) }
 
-    func txnRow(_ t: Txn, balance: Double?, showDate: Bool) -> some View {
+    func txnRow(_ t: Txn, balance: Double?, showDate: Bool, parts: [Txn] = []) -> some View {
         let r = (txn: t, total: balance)
-        return TxnRow(txn: t, balance: balance, isOverdue: Ledger.isOverdue(t, today: store.today), showDate: showDate)
+        return TxnRow(txn: t, balance: balance, isOverdue: Ledger.isOverdue(t, today: store.today), showDate: showDate, parts: parts)
             .contentShape(.rect)
             .onTapGesture { editor = .edit(r.txn) }
             .swipeActions(edge: .leading) {

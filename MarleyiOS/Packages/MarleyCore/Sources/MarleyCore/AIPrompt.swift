@@ -11,7 +11,7 @@ A seguir vêm os dados do app: saldos, o orçamento do mês atual, um resumo men
 
 Como ler os dados:
 - Cada transação é uma linha id|data|descrição|conta|valor|categoria|marcas|notas. Valor positivo é entrada; negativo é saída.
-- Marcas: L = reconciliada com o banco (histórico confirmado, nunca altere); C = compensada; R = recorrente (o app copia para o mês seguinte); W = a confirmar (valor ou data incertos).
+- Marcas: L = reconciliada com o banco (histórico confirmado, nunca altere); C = compensada; R = recorrente (o app copia para o mês seguinte); W = a confirmar (valor ou data incertos); T = metade de uma transferência entre contas da família (sai de uma, entra na outra, com a mesma descrição e data; não é gasto nem receita); D = parte de uma compra dividida em categorias (as partes têm a mesma data, conta e descrição; o total da compra é a soma delas).
 - Transações com data posterior a hoje são previsões: recorrentes já geradas, parcelas futuras, contas esperadas. Ainda não aconteceram.
 - Parcelas aparecem como "Descrição 2/6".
 - Uma transação sem categoria mexe em "A Alocar" (entrada aumenta, saída diminui); com categoria, mexe só no disponível daquela categoria.

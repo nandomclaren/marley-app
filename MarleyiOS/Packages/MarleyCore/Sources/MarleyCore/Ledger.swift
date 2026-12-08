@@ -144,7 +144,8 @@ public enum Ledger {
     @discardableResult
     public static func generateRecurring(_ d: inout AppData, month m: String) -> Int {
         let prev = Day.prevMonth(m)
-        let source = d.txns.filter { $0.date.hasPrefix(prev) && $0.isRecurringKind }
+        // transferências e compras divididas nunca são copiadas (a chave que liga as partes não pode se repetir)
+        let source = d.txns.filter { $0.date.hasPrefix(prev) && $0.isRecurringKind && !$0.isTransfer && !$0.isSplit }
         let skip = Set(d.skipRecurring(m))
         let months = Set(d.months)
         var added = 0

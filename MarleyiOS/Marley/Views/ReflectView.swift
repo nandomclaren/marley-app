@@ -118,10 +118,10 @@ struct ReflectView: View {
 
     /// Entradas/saídas do mês inteiro, incluindo as agendadas (como os cards do Fluxo e o Reflect do web).
     func income(_ d: AppData, _ m: String, _ today: String, future: Bool) -> Double {
-        d.txns.filter { $0.month == m && $0.in_ > 0 && $0.style != "opening" && $0.acct != "—" && ($0.date > today) == future }.reduce(0) { $0 + $1.in_ }
+        d.txns.filter { $0.month == m && $0.in_ > 0 && $0.style != "opening" && $0.acct != "—" && !$0.isTransfer && ($0.date > today) == future }.reduce(0) { $0 + $1.in_ }
     }
     func expense(_ d: AppData, _ m: String, _ today: String, future: Bool) -> Double {
-        d.txns.filter { $0.month == m && $0.out > 0 && $0.style != "opening" && ($0.date > today) == future }.reduce(0) { $0 + $1.out }
+        d.txns.filter { $0.month == m && $0.out > 0 && $0.style != "opening" && !$0.isTransfer && ($0.date > today) == future }.reduce(0) { $0 + $1.out }
     }
 }
 

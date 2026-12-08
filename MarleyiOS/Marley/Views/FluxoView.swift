@@ -27,7 +27,8 @@ struct FluxoView: View {
     @State private var showReview = false
 
     var body: some View {
-        let rows = store.monthRows(store.selectedMonth)
+        let raw = store.monthRows(store.selectedMonth)
+        let rows = store.displayRows(raw)
         let today = store.today
         let overdueCount = Ledger.overdue(store.data, today: today).count
         // Mais distante no topo, mais próxima embaixo (colada no dia de hoje), como no web e no Android.
@@ -40,7 +41,7 @@ struct FluxoView: View {
                 // busca em todos os meses
                 SearchResultsSections(results: TxnSearch.run(store.data, query: query)) { t in txnRow(t, balance: nil, showDate: true) }
               } else {
-                Section { summary(rows) }
+                Section { summary(raw) }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if !CaptureCenter.shared.drafts.isEmpty {
                     Section { ReviewBanner(count: CaptureCenter.shared.drafts.count) { showReview = true } }
@@ -86,7 +87,9 @@ struct FluxoView: View {
 
     func summary(_ rows: [Ledger.RunningRow]) -> some View {
         let bal = store.balancesToday.values.reduce(0, +)
-        let inn = rows.reduce(0) { $0 + $1.txn.in_ }, out = rows.reduce(0) { $0 + $1.txn.out }
+        // transferências entre as suas contas não são entrada nem saída
+        let real = rows.filter { !$0.txn.isTransfer }
+        let inn = real.reduce(0) { $0 + $1.txn.in_ }, out = real.reduce(0) { $0 + $1.txn.out }
         return HStack(spacing: 10) {
             StatCard(title: "Saldo hoje", value: bal)
             StatCard(title: "Entradas", value: inn, tint: .moneyIn)
@@ -94,11 +97,11 @@ struct FluxoView: View {
         }
     }
 
-    func row(_ r: Ledger.RunningRow) -> some View { txnRow(r.txn, balance: r.total, showDate: false) }
+    func row(_ r: DisplayRow) -> some View { txnRow(r.txn, balance: r.balance, showDate: false, parts: r.parts) }
 
-    func txnRow(_ t: Txn, balance: Double?, showDate: Bool) -> some View {
+    func txnRow(_ t: Txn, balance: Double?, showDate: Bool, parts: [Txn] = []) -> some View {
         let r = (txn: t, total: balance)
-        return TxnRow(txn: t, balance: balance, isOverdue: Ledger.isOverdue(t, today: store.today), showDate: showDate)
+        return TxnRow(txn: t, balance: balance, isOverdue: Ledger.isOverdue(t, today: store.today), showDate: showDate, parts: parts)
             .contentShape(.rect)
             .onTapGesture { editor = .edit(r.txn) }
             .swipeActions(edge: .leading) { clearAction(r.txn) }
@@ -127,11 +130,18 @@ struct TxnRow: View {
     var isOverdue = false
     /// Na busca (vários meses), a data aparece no começo da linha de baixo.
     var showDate = false
+    /// Compra dividida mostrada numa linha só (todas as partes).
+    var parts: [Txn] = []
+    @Environment(AppStore.self) private var store
+
+    var isGroupedSplit: Bool { parts.count > 1 }
+    var counterpart: Txn? { store.transferCounterpart(txn) }
+    var net: Double { isGroupedSplit ? parts.reduce(0) { $0 + $1.net } : txn.net }
 
     var body: some View {
-        let missingCat = txn.out > 0 && txn.cat.isEmpty
+        let missingCat = txn.out > 0 && txn.cat.isEmpty && !txn.isTransfer && !isGroupedSplit
         HStack(spacing: 12) {
-            Text(missingCat ? "⚠️" : (txn.cat.isEmpty ? (txn.isIncome ? "💰" : "•") : Categories.emoji(txn.cat)))
+            Text(isGroupedSplit ? "🔀" : txn.isTransfer ? "⇄" : missingCat ? "⚠️" : (txn.cat.isEmpty ? (txn.isIncome ? "💰" : "•") : Categories.emoji(txn.cat)))
                 .font(.title3)
                 .frame(width: 38, height: 38)
                 .background(.background.secondary, in: .circle)
@@ -145,7 +155,7 @@ struct TxnRow: View {
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
-                AmountText(value: txn.net, font: .callout.weight(.semibold))
+                AmountText(value: net, font: .callout.weight(.semibold))
                 HStack(spacing: 4) {
                     if let balance { Text(Money.eur(balance)).font(.caption2.monospacedDigit()).foregroundStyle(balance < 0 ? Color.moneyOut : .secondary) }
                     statusIcon
@@ -156,10 +166,18 @@ struct TxnRow: View {
     }
 
     var subtitle: String {
-        var parts = showDate ? [Day.short(txn.date), txn.acct] : [txn.acct]
-        if !txn.cat.isEmpty { parts.append(Categories.name(txn.cat)) } else if txn.out > 0 { parts.append("sem categoria") }
-        if !txn.notes.isEmpty { parts.append(txn.notes) }
-        return parts.joined(separator: " · ")
+        var items = showDate ? [Day.short(txn.date)] : []
+        if txn.isTransfer, let o = counterpart {
+            items.append(txn.out > 0 ? "\(txn.acct) → \(o.acct)" : "\(txn.acct) ← \(o.acct)")
+        } else {
+            items.append(txn.acct)
+        }
+        if isGroupedSplit { items.append(parts.map { Categories.name($0.cat) }.joined(separator: " + ")) }
+        else if txn.isTransfer { items.append("transferência") }
+        else if !txn.cat.isEmpty { items.append(Categories.name(txn.cat) + (txn.isSplit ? " (parte)" : "")) }
+        else if txn.out > 0 { items.append("sem categoria") }
+        if !txn.notes.isEmpty { items.append(txn.notes) }
+        return items.joined(separator: " · ")
     }
     @ViewBuilder var statusIcon: some View {
         if isOverdue { Image(systemName: "clock.badge.exclamationmark").font(.caption2).foregroundStyle(.orange) }
@@ -204,8 +222,13 @@ struct DeleteConfirmation: ViewModifier {
         let following = txn.map { Installments.following(store.data, $0).filter { !$0.locked } } ?? []
         let recFuture = txn.map { Recurring.others(store.data, $0, .thisAndFuture).count } ?? 0
         let recAll = txn.map { Recurring.others(store.data, $0, .all).count } ?? 0
+        let groupSize = txn.map { Groups.members(store.data, $0).count } ?? 1
         content.confirmationDialog(title, isPresented: Binding(get: { txn != nil }, set: { if !$0 { txn = nil } }), titleVisibility: .visible, presenting: txn) { t in
-            if following.isEmpty && recAll > 0 {
+            if groupSize > 1 {
+                Button(t.isTransfer ? "Apagar transferência (as 2 metades)" : "Apagar compra dividida (\(groupSize) partes)", role: .destructive) {
+                    store.deleteGroup(t); onDeleted()
+                }
+            } else if following.isEmpty && recAll > 0 {
                 Button("Só esta", role: .destructive) { store.deleteRecurring(t, scope: .this); onDeleted() }
                 if recFuture > 0 { Button("Esta e as futuras (\(recFuture + 1))", role: .destructive) { store.deleteRecurring(t, scope: .thisAndFuture); onDeleted() } }
                 Button("Todas (\(recAll + (t.locked ? 0 : 1)))", role: .destructive) { store.deleteRecurring(t, scope: .all); onDeleted() }
@@ -217,7 +240,8 @@ struct DeleteConfirmation: ViewModifier {
             }
             Button("Cancelar", role: .cancel) {}
         } message: { t in
-            if let p = Installments.parse(t.desc), !following.isEmpty { Text("\"\(displayDescription(p.base))\" é a parcela \(p.i) de \(p.n).") }
+            if groupSize > 1 { Text(Groups.hasLocked(store.data, t) ? "As partes reconciliadas 🔒 ficam." : "Todas as partes saem juntas.") }
+            else if let p = Installments.parse(t.desc), !following.isEmpty { Text("\"\(displayDescription(p.base))\" é a parcela \(p.i) de \(p.n).") }
             else if recAll > 0 { Text("É uma transação recorrente. \"Esta e as futuras\" e \"Todas\" impedem que ela seja recriada nos próximos meses. Reconciliadas 🔒 nunca são apagadas.") }
             else if t.locked { Text("Esta transação está reconciliada 🔒.") }
         }

@@ -6,7 +6,10 @@ struct TxnEditor: View {
     @Environment(\.dismiss) private var dismiss
     let target: EditorTarget
 
-    @State private var isIncome = false
+    @State private var kind: Kind = .out
+    @State private var toAcct = "Wise"
+    @State private var splitting = false
+    @State private var lines: [SplitLineState] = []
     @State private var amountText = ""
     @State private var desc = ""
     @State private var date = Date()
@@ -23,13 +26,22 @@ struct TxnEditor: View {
     @State private var initial: Snapshot?
 
     /// O que está no formulário, para saber se algo mudou desde que ele abriu.
+    enum Kind: Hashable { case out, income, transfer }
+    /// Uma linha da divisão em categorias (o valor vazio recebe o restante).
+    struct SplitLineState: Identifiable, Equatable {
+        let id = UUID()
+        var cat: String
+        var amountText: String
+    }
+    var isIncome: Bool { kind == .income }
+
     struct Snapshot: Equatable {
-        var isIncome: Bool, amountText: String, desc: String, date: Date, acct: String, installments: Int
-        var recurring: Bool, uncertain: Bool, cat: String, notes: String
+        var kind: Kind, amountText: String, desc: String, date: Date, acct: String, toAcct: String, installments: Int
+        var recurring: Bool, uncertain: Bool, cat: String, notes: String, splitting: Bool, lines: [SplitLineState]
     }
     var snapshot: Snapshot {
-        Snapshot(isIncome: isIncome, amountText: amountText, desc: desc, date: date, acct: acct, installments: installments,
-                 recurring: recurring, uncertain: uncertain, cat: cat, notes: notes)
+        Snapshot(kind: kind, amountText: amountText, desc: desc, date: date, acct: acct, toAcct: toAcct, installments: installments,
+                 recurring: recurring, uncertain: uncertain, cat: cat, notes: notes, splitting: splitting, lines: lines)
     }
     var dirty: Bool { initial != nil && snapshot != initial }
     @FocusState private var focus: Field?
@@ -39,8 +51,47 @@ struct TxnEditor: View {
     var draft: CaptureDraft? { if case .draft(let d) = target { return d }; return nil }
     var amount: Double? { parseAmount(amountText).flatMap { $0 > 0 ? $0 : nil } }
     var valid: Bool {
-        guard amount != nil, !desc.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        guard amount != nil, !desc.trimmingCharacters(in: .whitespaces).isEmpty, !groupLocked else { return false }
+        if kind == .transfer { return toAcct != acct }
+        if splitting { return resolvedLines != nil }
         return installments <= 1 || Int(((amount ?? 0) * 100).rounded()) >= installments
+    }
+    /// As partes da transferência/compra dividida sendo editada (ou a transação sozinha).
+    var members: [Txn] { current.map { Groups.members(store.data, $0) } ?? [] }
+    var isGroupEdit: Bool { members.count > 1 }
+    /// Parte reconciliada: valores, contas e datas de um grupo não podem mudar.
+    var groupLocked: Bool { (kind == .transfer || splitting || isGroupEdit) && members.contains(where: \.locked) }
+
+    /// Linhas finais da divisão: a linha sem valor recebe o restante. nil enquanto não fecha o total.
+    var resolvedLines: [Groups.SplitLine]? {
+        guard let total = amount, lines.count >= 2 else { return nil }
+        var out: [Groups.SplitLine] = []
+        var emptyIndex: Int?
+        for (i, l) in lines.enumerated() {
+            guard !l.cat.isEmpty else { return nil }
+            if l.amountText.trimmingCharacters(in: .whitespaces).isEmpty {
+                guard emptyIndex == nil else { return nil }
+                emptyIndex = i; out.append(.init(cat: l.cat, amount: 0))
+            } else {
+                guard let v = parseAmount(l.amountText), v > 0 else { return nil }
+                out.append(.init(cat: l.cat, amount: v))
+            }
+        }
+        let rest = Groups.remaining(total: total, lines: out)
+        if let i = emptyIndex { guard rest > 0.004 else { return nil }; out[i].amount = rest }
+        else if abs(rest) > 0.004 { return nil }
+        return out
+    }
+    var splitStatus: (text: String, ok: Bool) {
+        guard let total = amount else { return ("preencha o valor total", false) }
+        let filled = lines.compactMap { parseAmount($0.amountText) }.reduce(0, +)
+        let empties = lines.filter { $0.amountText.trimmingCharacters(in: .whitespaces).isEmpty }.count
+        let rest = ((total - filled) * 100).rounded() / 100
+        if lines.contains(where: { $0.cat.isEmpty }) { return ("escolha a categoria de cada linha", false) }
+        if empties == 1 && rest > 0 { return ("restante \(Money.eur(rest))", true) }
+        if empties == 0 && abs(rest) < 0.005 { return ("✓ fecha o total", true) }
+        if empties > 1 { return ("deixe só uma linha sem valor", false) }
+        return (rest > 0 ? "faltam \(Money.eur(rest))" : "passou \(Money.eur(-rest))", false)
     }
 
     var body: some View {
@@ -48,9 +99,10 @@ struct TxnEditor: View {
           ScrollViewReader { proxy in
             Form {
                 Section {
-                    Picker("Tipo", selection: $isIncome) {
-                        Text("Saída").tag(false)
-                        Text("Entrada").tag(true)
+                    Picker("Tipo", selection: $kind) {
+                        Text("Saída").tag(Kind.out)
+                        Text("Entrada").tag(Kind.income)
+                        Text("Transferência").tag(Kind.transfer)
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
@@ -92,19 +144,64 @@ struct TxnEditor: View {
                         }
                         Spacer(minLength: 0)
                     }
-                    Picker("Conta", selection: $acct) { ForEach(Accounts.all, id: \.self) { Text($0).tag($0) } }
-                        .pickerStyle(.segmented)
-                }
-                Section {
-                    CategoryPicker(selection: Binding(get: { cat }, set: { cat = $0; catTouched = true }))
-                    Toggle("A confirmar", isOn: $uncertain)
-                    if editing == nil {
-                        Stepper(value: $installments, in: 1...Installments.max) {
-                            HStack { Text("Parcelas"); Spacer(); Text(installments == 1 ? "à vista" : "\(installments)×").foregroundStyle(.secondary) }
+                    if kind == .transfer {
+                        LabeledContent("De") {
+                            Picker("De", selection: $acct) { ForEach(Accounts.all, id: \.self) { Text($0).tag($0) } }.pickerStyle(.segmented)
                         }
+                        LabeledContent("Para") {
+                            Picker("Para", selection: $toAcct) { ForEach(Accounts.all, id: \.self) { Text($0).tag($0) } }.pickerStyle(.segmented)
+                        }
+                    } else {
+                        Picker("Conta", selection: $acct) { ForEach(Accounts.all, id: \.self) { Text($0).tag($0) } }
+                            .pickerStyle(.segmented)
                     }
-                    Toggle("Recorrente (todo mês)", isOn: $recurring).disabled(installments > 1)
-                } footer: { if let hint = installmentHint { Text(hint) } }
+                } footer: {
+                    if kind == .transfer {
+                        Text(toAcct == acct ? "Escolha contas diferentes em De e Para." : "Sai de \(acct) e entra em \(toAcct). Não é gasto nem receita: não mexe no A Alocar nem nas categorias.")
+                    }
+                }
+                if kind == .transfer {
+                    EmptyView()
+                } else if splitting {
+                    Section {
+                        ForEach($lines) { $line in
+                            VStack(alignment: .leading, spacing: 6) {
+                                CategoryPicker(selection: $line.cat)
+                                HStack {
+                                    Text("€").foregroundStyle(.secondary)
+                                    AmountField(placeholder: "restante", text: $line.amountText)
+                                    if lines.count > 2 {
+                                        Button { lines.removeAll { $0.id == line.id } } label: { Image(systemName: "minus.circle.fill").foregroundStyle(.red) }
+                                            .buttonStyle(.borderless)
+                                    }
+                                }
+                            }
+                        }
+                        Button { lines.append(SplitLineState(cat: "", amountText: "")) } label: { Label("Categoria", systemImage: "plus") }
+                        Toggle("A confirmar", isOn: $uncertain)
+                    } header: {
+                        HStack { Text("Divisão por categoria"); Spacer(); Button("Desfazer") { undoSplit() }.font(.caption) }
+                    } footer: {
+                        Text(splitStatus.text).foregroundStyle(splitStatus.ok ? Color.secondary : Color.moneyOut)
+                    }
+                } else {
+                    Section {
+                        CategoryPicker(selection: Binding(get: { cat }, set: { cat = $0; catTouched = true }))
+                        if installments <= 1 && !(current?.isRecurringKind ?? false) {
+                            Button { startSplit() } label: { Label("Dividir em categorias", systemImage: "square.split.2x1") }
+                        }
+                        Toggle("A confirmar", isOn: $uncertain)
+                        if editing == nil {
+                            Stepper(value: $installments, in: 1...Installments.max) {
+                                HStack { Text("Parcelas"); Spacer(); Text(installments == 1 ? "à vista" : "\(installments)×").foregroundStyle(.secondary) }
+                            }
+                        }
+                        Toggle("Recorrente (todo mês)", isOn: $recurring).disabled(installments > 1)
+                    } footer: { if let hint = installmentHint { Text(hint) } }
+                }
+                if groupLocked {
+                    Section { Label("Tem parte reconciliada 🔒: valores, contas e datas não podem mudar.", systemImage: "lock.fill").font(.footnote) }
+                }
                 Section { TextField("Notas", text: $notes, axis: .vertical).focused($focus, equals: .notes) }.id("notes")
                 if let t = editing {
                     Section {
@@ -122,7 +219,7 @@ struct TxnEditor: View {
           }
             .keypadHost()
             .keyboardDismissable()
-            .navigationTitle(editing != nil ? "Editar" : draft != nil ? "Revisar compra" : "Nova transação")
+            .navigationTitle(editing != nil ? (kind == .transfer ? "Editar transferência" : "Editar") : draft != nil ? "Revisar compra" : kind == .transfer ? "Nova transferência" : "Nova transação")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { if dirty { confirmDiscard = true } else { dismiss() } } }
@@ -148,6 +245,11 @@ struct TxnEditor: View {
                 Button("Continuar editando", role: .cancel) {}
             } message: { Text("O que você preencheu nesta transação será perdido.") }
             .onChange(of: installments) { _, n in if n > 1 { recurring = false } }
+            .onChange(of: kind) { _, k in
+                guard k == .transfer else { return }
+                if splitting { undoSplit() }
+                if toAcct == acct { toAcct = Accounts.all.first { $0 != acct } ?? toAcct }
+            }
         }
     }
 
@@ -182,14 +284,27 @@ struct TxnEditor: View {
     func load() {
         defer { if initial == nil { initial = snapshot } }
         guard initial == nil else { return } // onAppear pode repetir; só carrega uma vez
-        if let t = editing {
-            isIncome = t.isIncome
+        if let t = editing, let sides = Groups.transferSides(store.data, store.data.txn(t.id) ?? t) {
+            kind = .transfer
+            amountText = Calc.format(sides.from.out > 0 ? sides.from.out : sides.to.in_)
+            desc = sides.from.desc; date = Day.date(sides.from.date) ?? Date(); notes = sides.from.notes
+            acct = sides.from.acct; toAcct = sides.to.acct; catTouched = true
+        } else if let t = editing, t.isSplit {
+            let parts = Groups.members(store.data, store.data.txn(t.id) ?? t)
+            kind = t.isIncome ? .income : .out
+            amountText = Calc.format(parts.reduce(0) { $0 + $1.amount })
+            desc = t.desc; date = Day.date(t.date) ?? Date(); acct = Accounts.all.contains(t.acct) ? t.acct : "Revolut"
+            uncertain = t.isUncertain; notes = t.notes; catTouched = true
+            splitting = true
+            lines = parts.map { SplitLineState(cat: $0.cat, amountText: Calc.format($0.amount)) }
+        } else if let t = editing {
+            kind = t.isIncome ? .income : .out
             amountText = t.amount < 0.005 ? "" : String(format: "%.2f", t.amount).replacingOccurrences(of: ".", with: ",")
             desc = t.desc; date = Day.date(t.date) ?? Date(); acct = Accounts.all.contains(t.acct) ? t.acct : "Revolut"
             recurring = t.recurring || t.style == "fixed"; uncertain = t.isUncertain; cat = t.cat; notes = t.notes; catTouched = true
         } else if let dr = draft {
             let s = store.suggestion(for: dr)
-            isIncome = dr.isIncome; amountText = Calc.format(dr.amount); desc = s.desc
+            kind = dr.isIncome ? .income : .out; amountText = Calc.format(dr.amount); desc = s.desc
             date = Day.date(dr.date) ?? Date(); acct = s.acct; cat = s.cat; catTouched = !s.cat.isEmpty
         } else {
             if case .new(let a?) = target { acct = a }
@@ -204,8 +319,38 @@ struct TxnEditor: View {
     var current: Txn? { editing.map { store.data.txn($0.id) ?? $0 } }
 
     func save() {
+        if kind == .transfer || splitting || isGroupEdit { commitGroup(); return }
         if let t = current, Recurring.hasOthers(store.data, t) { askScope = true; return }
         commit(.this)
+    }
+
+    /// Transferência, compra dividida, ou um grupo voltando a ser uma transação simples.
+    func commitGroup() {
+        guard let amount, !groupLocked else { return }
+        let d = desc.trimmingCharacters(in: .whitespaces), n = notes.trimmingCharacters(in: .whitespaces), ds = Day.string(date)
+        let existing = members
+        if kind == .transfer {
+            store.saveTransfer(replacing: existing, date: ds, from: acct, to: toAcct, amount: amount, desc: d, notes: n)
+        } else {
+            let final = splitting ? (resolvedLines ?? []) : [Groups.SplitLine(cat: cat, amount: amount)]
+            guard !final.isEmpty else { return }
+            store.saveSplit(replacing: existing, date: ds, desc: d, acct: acct, notes: n, isIncome: isIncome, uncertain: uncertain, lines: final,
+                            recurring: !splitting && recurring)
+        }
+        if let dr = draft { CaptureCenter.shared.remove(dr.id) }
+        dismiss()
+    }
+
+    func startSplit() {
+        // 1ª linha com a categoria atual e o valor todo; a 2ª fica vazia e recebe o que você tirar da 1ª
+        lines = [SplitLineState(cat: cat, amountText: amount.map(Calc.format) ?? ""), SplitLineState(cat: "", amountText: "")]
+        installments = 1; recurring = false
+        withAnimation { splitting = true }
+    }
+    func undoSplit() {
+        if let first = lines.first, !first.cat.isEmpty { cat = first.cat }
+        withAnimation { splitting = false }
+        lines = []
     }
 
     func commit(_ scope: RecurringScope) {
