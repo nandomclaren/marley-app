@@ -11,7 +11,9 @@ struct MarleyApp: App {
             RootView()
                 .environment(store)
                 .tint(.marleyAccent)
+                .overlay { LockCover(scenePhase: scenePhase) }
                 .task { await store.syncNow() }
+                .task { await AppLock.shared.unlock() }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -19,8 +21,11 @@ struct MarleyApp: App {
                 store.refreshDay()
                 CaptureCenter.shared.reload()
                 store.publishWidgets()
+                Task { await AppLock.shared.unlock() }
                 if store.launchedOnce { Task { await store.syncNow() } }
-            case .background: store.flushPendingPush()
+            case .background:
+                store.flushPendingPush()
+                AppLock.shared.appWentToBackground()
             default: break
             }
             if phase == .active { store.launchedOnce = true }

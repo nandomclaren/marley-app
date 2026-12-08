@@ -362,6 +362,7 @@
 				INFOPLIST_FILE = "Support/Marley-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Marley;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Para proteger seus dados financeiros com Face ID.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -394,6 +395,7 @@
 				INFOPLIST_FILE = "Support/Marley-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Marley;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Para proteger seus dados financeiros com Face ID.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

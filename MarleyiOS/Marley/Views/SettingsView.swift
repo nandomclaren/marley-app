@@ -47,6 +47,8 @@ struct SettingsView: View {
 
                 NotificationSettingsSection()
 
+                LockSettingsSection()
+
                 Section {
                     NavigationLink { PayeesView() } label: {
                         HStack { Label("Organizar descrições", systemImage: "text.badge.checkmark"); Spacer()
@@ -176,6 +178,17 @@ struct NotificationSettingsSection: View {
         } header: { Text("Avisos") } footer: {
             Text(notifier.denied ? "O iOS bloqueou as notificações do Marley. Ative em Ajustes → Notificações → Marley."
                                  : "Gerados no próprio iPhone a partir dos seus dados; nada passa por servidor.")
+        }
+    }
+}
+
+struct LockSettingsSection: View {
+    @State private var lock = AppLock.shared
+    var body: some View {
+        Section {
+            Toggle("Bloquear com \(lock.biometryName)", isOn: Binding(get: { lock.enabled }, set: { on in Task { await lock.setEnabled(on) } }))
+        } header: { Text("Privacidade") } footer: {
+            Text("Pede \(lock.biometryName) ao abrir o Marley e esconde os valores no seletor de apps.")
         }
     }
 }
