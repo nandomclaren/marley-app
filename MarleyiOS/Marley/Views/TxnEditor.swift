@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import MarleyCore
 
 struct TxnEditor: View {
@@ -10,6 +11,13 @@ struct TxnEditor: View {
     @State private var toAcct = "Wise"
     @State private var splitting = false
     @State private var lines: [SplitLineState] = []
+    // recibo
+    @State private var receiptImage: UIImage?
+    @State private var receiptChanged = false
+    @State private var receiptNote: String?
+    @State private var scanning = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var viewingReceipt = false
     @State private var amountText = ""
     @State private var desc = ""
     @State private var date = Date()
@@ -43,7 +51,7 @@ struct TxnEditor: View {
         Snapshot(kind: kind, amountText: amountText, desc: desc, date: date, acct: acct, toAcct: toAcct, installments: installments,
                  recurring: recurring, uncertain: uncertain, cat: cat, notes: notes, splitting: splitting, lines: lines)
     }
-    var dirty: Bool { initial != nil && snapshot != initial }
+    var dirty: Bool { initial != nil && (snapshot != initial || receiptChanged) }
     @FocusState private var focus: Field?
     enum Field { case amount, desc, notes }
 
@@ -107,6 +115,7 @@ struct TxnEditor: View {
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
+                receiptSection
                 Section {
                     TextField("Descrição", text: $desc).focused($focus, equals: .desc)
                         .submitLabel(.done).onSubmit { focus = nil }
@@ -273,6 +282,76 @@ struct TxnEditor: View {
         }
     }
 
+    // MARK: Recibo
+
+    @ViewBuilder var receiptSection: some View {
+        if kind != .transfer {
+            Section {
+                if let img = receiptImage {
+                    HStack(spacing: 12) {
+                        Button { viewingReceipt = true } label: {
+                            Image(uiImage: img).resizable().scaledToFill().frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 8))
+                        }
+                        .buttonStyle(.plain)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Recibo").font(.subheadline.weight(.semibold))
+                            Text(receiptNote ?? "Guardado só neste iPhone").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer()
+                        Button(role: .destructive) { receiptImage = nil; receiptChanged = true; receiptNote = nil } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless)
+                    }
+                } else {
+                    HStack {
+                        if DocumentScanner.isSupported {
+                            Button { scanning = true } label: { Label("Escanear recibo", systemImage: "doc.viewfinder") }.buttonStyle(.borderless)
+                        }
+                        Spacer()
+                        PhotosPicker(selection: $photoItem, matching: .images) { Label("Foto", systemImage: "photo") }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            .fullScreenCover(isPresented: $scanning) {
+                DocumentScanner { img in scanning = false; if let img { Task { await applyReceipt(img) } } }.ignoresSafeArea()
+            }
+            .sheet(isPresented: $viewingReceipt) { if let img = receiptImage { ReceiptViewer(image: img) } }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) { await applyReceipt(img) }
+                    photoItem = nil
+                }
+            }
+        }
+    }
+
+    /// Lê o recibo e preenche o que ainda estiver vazio (valor, descrição, categoria e, numa transação nova, a data).
+    func applyReceipt(_ img: UIImage) async {
+        receiptImage = img; receiptChanged = true
+        receiptNote = "Lendo…"
+        let r = Receipt.parse(lines: await ReceiptOCR.lines(from: img), today: store.today)
+        var got: [String] = []
+        if amountText.trimmingCharacters(in: .whitespaces).isEmpty, let t = r.total { amountText = Calc.format(t); got.append(Money.eur(t)) }
+        if desc.trimmingCharacters(in: .whitespaces).isEmpty, let m = r.merchant {
+            let s = store.suggestion(for: CaptureDraft(date: store.today, merchant: m, amount: r.total ?? 0, source: "recibo"))
+            desc = s.desc; got.append(displayDescription(s.desc))
+            if !catTouched && !s.cat.isEmpty { cat = s.cat }
+        }
+        if editing == nil, let d = r.date, let day = Day.date(d) { date = day; got.append(Day.short(d)) }
+        receiptNote = got.isEmpty ? "Não consegui ler valores; preencha à mão." : "Lido: " + got.joined(separator: " · ")
+    }
+
+    /// Grava/remove a foto depois de salvar a transação.
+    func commitReceipt(txnId: Int?) {
+        guard receiptChanged, let txnId else { return }
+        let old = store.data.txn(txnId)?.receiptId
+        if let img = receiptImage {
+            if let id = ReceiptStore.save(img) { store.setReceipt(txnId, id); if let old { ReceiptStore.delete(old) } }
+        } else if let old {
+            store.setReceipt(txnId, nil); ReceiptStore.delete(old)
+        }
+    }
+
     /// Hoje, ontem e anteontem, a partir do "hoje" do app.
     var quickDays: [(label: String, date: Date)] {
         let base = Day.date(store.today) ?? Date()
@@ -318,6 +397,7 @@ struct TxnEditor: View {
             splitting = true
             lines = parts.map { SplitLineState(cat: $0.cat, amountText: Calc.format($0.amount)) }
         } else if let t = editing {
+            if let rid = t.receiptId { receiptImage = ReceiptStore.load(rid) }
             kind = t.isIncome ? .income : .out
             amountText = t.amount < 0.005 ? "" : String(format: "%.2f", t.amount).replacingOccurrences(of: ".", with: ",")
             desc = t.desc; date = Day.date(t.date) ?? Date(); acct = Accounts.all.contains(t.acct) ? t.acct : "Revolut"
@@ -377,11 +457,14 @@ struct TxnEditor: View {
         guard let amount else { return }
         let d = desc.trimmingCharacters(in: .whitespaces), n = notes.trimmingCharacters(in: .whitespaces), ds = Day.string(date)
         if let t = current {
+            defer { commitReceipt(txnId: t.id) }
             store.updateTransaction(t, with: TxnEdit(date: ds, desc: d, acct: acct, amount: amount, isIncome: isIncome, cat: cat, notes: n,
                                                      recurring: recurring, uncertain: uncertain), scope: scope)
         } else {
+            let newId = store.data.nextId
             store.addTransaction(date: ds, desc: d, acct: acct, amount: amount, isIncome: isIncome, cat: cat, notes: n,
                                  recurring: recurring, uncertain: uncertain, installments: installments)
+            commitReceipt(txnId: store.data.txn(newId) != nil ? newId : nil)
             if let dr = draft { CaptureCenter.shared.remove(dr.id) }
         }
         dismiss()

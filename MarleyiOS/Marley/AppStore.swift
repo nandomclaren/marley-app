@@ -337,6 +337,10 @@ final class AppStore {
         let run = { if let single { self.withImpact(cat: single, month: String(date.prefix(7)), change) } else { change() } }
         if fresh.isEmpty { run() } else { undoable("Alteração salva", run) }
     }
+    /// Liga (ou desliga) a foto do recibo guardada neste iPhone a uma transação.
+    func setReceipt(_ id: Int, _ receipt: String?) {
+        edit { d in d.update(id) { $0.raw["receipt"] = receipt.map { .string($0) } } }
+    }
     func deleteGroup(_ t: Txn) { undoable(t.isTransfer ? "Transferência apagada" : "Compra dividida apagada") { edit { Groups.delete(&$0, t) } } }
     /// Partes de uma compra dividida (vazio para transações simples), para as listas.
     func splitParts(_ t: Txn) -> [Txn] {
