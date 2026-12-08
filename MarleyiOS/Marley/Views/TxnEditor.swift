@@ -329,7 +329,8 @@ struct TxnEditor: View {
     func applyReceipt(_ img: UIImage) async {
         receiptImage = img; receiptChanged = true
         receiptNote = "Lendo…"
-        let r = Receipt.parse(lines: await ReceiptOCR.lines(from: img), today: store.today)
+        let text = await ReceiptOCR.lines(from: img)
+        let r = Receipt.parse(lines: text, today: store.today)
         var got: [String] = []
         if amountText.trimmingCharacters(in: .whitespaces).isEmpty, let t = r.total { amountText = Calc.format(t); got.append(Money.eur(t)) }
         if desc.trimmingCharacters(in: .whitespaces).isEmpty, let m = r.merchant {

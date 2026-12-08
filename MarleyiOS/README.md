@@ -8,9 +8,10 @@ Precisa: Mac com **Xcode 26** e o iPhone com **iOS 26**.
 
 1. Clone o repositório e abra **`MarleyiOS/Marley.xcodeproj`** no Xcode.
 2. Espere o Xcode resolver o pacote local **MarleyCore** (aparece em *Package Dependencies*).
-3. Clique no projeto **Marley** → target **Marley** → **Signing & Capabilities**:
+3. Clique no projeto **Marley** → **Signing & Capabilities**, nos **dois** targets (**Marley** e **MarleyWidgets**):
    - **Team:** escolha a sua conta Apple (uma conta gratuita serve);
-   - se o Xcode reclamar do Bundle Identifier, troque `com.nandomclaren.marley` por algo único seu.
+   - os dois usam o App Group `group.com.nandomclaren.marley` (é por onde o app passa o resumo para os widgets). O Xcode registra sozinho.
+   - Se o Xcode reclamar do Bundle Identifier, não troque no target: troque `MARLEY_BUNDLE_ID` nas Build Settings do **projeto** (o widget e o App Group acompanham).
 4. Conecte o iPhone por cabo, escolha-o no topo do Xcode e aperte **▶︎ (Cmd+R)**.
    - Na primeira vez, o iPhone pede para ativar o **Modo de Desenvolvedor** (Ajustes → Privacidade e Segurança) e confiar no desenvolvedor (Ajustes → Geral → VPN e Gerenciamento de Dispositivo).
    - Com conta gratuita, o app vale por 7 dias; depois é só rodar de novo pelo Xcode. Com o Apple Developer Program pago, vale 1 ano.
@@ -19,6 +20,17 @@ Precisa: Mac com **Xcode 26** e o iPhone com **iOS 26**.
 Se o projeto não abrir ou der erro de build, me mande a mensagem do Xcode (Cmd+Shift+Y abre o painel de erros) que eu corrijo.
 
 **Plano B para o projeto:** existe também um `project.yml`. Com `brew install xcodegen`, rode `xcodegen` dentro de `MarleyiOS/` para gerar o `Marley.xcodeproj` de novo.
+
+## Atualizar (git pull)
+
+Se o `git pull` reclamar do `project.pbxproj` (porque o Xcode gravou o seu Team nele), descarte a mudança local e puxe de novo:
+
+```
+git checkout -- MarleyiOS/Marley.xcodeproj
+git pull
+```
+
+Depois escolha o Team de novo nos dois targets.
 
 ## O que tem
 
@@ -30,6 +42,13 @@ Se o projeto não abrir ou der erro de build, me mande a mensagem do Xcode (Cmd+
 - **Reflect:** gastos por grupo, entradas vs saídas, patrimônio, idade do dinheiro.
 - **IA:** o mesmo consultor do web (mesmas instruções e ferramentas). Mudanças só depois de você tocar em **Aplicar**.
 - **Meses automáticos:** o mês atual e mais 2 à frente, criados só depois de sincronizar.
+- **A revisar (Apple Pay):** a ação "Registrar compra" (app Atalhos → automação **Transação** da Carteira, Siri ou botão de Ação) guarda a compra neste iPhone até você confirmar. Passo a passo em ⚙️ → Lançar compras do Apple Pay.
+- **Widgets:** Resumo (A Alocar, saldo, a revisar/atrasadas), Categorias (configurável), "+" na tela bloqueada e botão na Central de Controle.
+- **Avisos:** contas de amanhã, passadas sem Cleared, compras a revisar e resumo da semana (locais, ⚙️ → Avisos).
+- **Transferências e compras divididas:** mesmo formato do web (transações ligadas por uma chave), então saldos, budget e reconciliação não mudam.
+- **Reflect:** previsão de saldo (30/60 dias, ponto mais baixo), revisão do mês (com análise pela IA), assinaturas e contas fixas (aumentos de preço) e #tags das notas.
+- **Metas:** progresso por categoria e "Atribuir o que falta" (de A Alocar, nunca além dele).
+- **Desfazer** a última exclusão/edição, **Face ID** (⚙️ → Privacidade), **Organizar descrições** (junta grafias diferentes) e **foto do recibo** com leitura automática (a foto fica só no iPhone).
 
 ## Proteção dos dados
 
