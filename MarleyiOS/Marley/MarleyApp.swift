@@ -17,6 +17,7 @@ struct MarleyApp: App {
             switch phase {
             case .active:
                 store.refreshDay()
+                CaptureCenter.shared.reload()
                 if store.launchedOnce { Task { await store.syncNow() } }
             case .background: store.flushPendingPush()
             default: break

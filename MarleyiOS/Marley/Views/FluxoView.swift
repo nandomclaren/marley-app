@@ -5,7 +5,15 @@ import MarleyCore
 enum EditorTarget: Identifiable {
     case new(acct: String?)
     case edit(Txn)
-    var id: String { switch self { case .new: return "new"; case .edit(let t): return "t\(t.id)" } }
+    /// Uma compra de "A revisar", aberta no editor já preenchida com as sugestões.
+    case draft(CaptureDraft)
+    var id: String {
+        switch self {
+        case .new: return "new"
+        case .edit(let t): return "t\(t.id)"
+        case .draft(let d): return "c\(d.id)"
+        }
+    }
 }
 
 struct FluxoView: View {
@@ -16,6 +24,7 @@ struct FluxoView: View {
     @State private var showUpcoming = false
     @State private var query = ""
     @State private var showOverdue = false
+    @State private var showReview = false
 
     var body: some View {
         let rows = store.monthRows(store.selectedMonth)
@@ -33,6 +42,9 @@ struct FluxoView: View {
               } else {
                 Section { summary(rows) }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                if !CaptureCenter.shared.drafts.isEmpty {
+                    Section { ReviewBanner(count: CaptureCenter.shared.drafts.count) { showReview = true } }
+                }
                 if overdueCount > 0 {
                     Section { OverdueBanner(count: overdueCount) { showOverdue = true } }
                 }
@@ -54,6 +66,7 @@ struct FluxoView: View {
             }
             .searchable(text: $query, prompt: "Valor, descrição ou notas")
             .sheet(isPresented: $showOverdue) { OverdueSheet() }
+            .sheet(isPresented: $showReview) { ReviewSheet() }
             .navigationTitle(Day.monthLabel(store.selectedMonth))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

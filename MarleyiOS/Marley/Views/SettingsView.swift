@@ -46,6 +46,12 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    NavigationLink { CaptureSetupView() } label: { Label("Lançar compras do Apple Pay", systemImage: "creditcard.and.123") }
+                } header: { Text("Captura automática") } footer: {
+                    Text("Cada pagamento com cartão da Carteira cai em \"A revisar\" já com descrição, categoria e conta sugeridas.")
+                }
+
+                Section {
                     if let exportURL {
                         ShareLink(item: exportURL) { Label("Exportar backup (JSON)", systemImage: "square.and.arrow.up") }
                     } else {
@@ -109,5 +115,36 @@ struct LocalBackupsView: View {
             if files.isEmpty { Text("Nenhum backup ainda.").foregroundStyle(.secondary) }
         }
         .navigationTitle("Backups neste iPhone")
+    }
+}
+
+/// Passo a passo da automação "Transação" no app Atalhos.
+struct CaptureSetupView: View {
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        List {
+            Section {
+                step(1, "Abra o app **Atalhos** → aba **Automação** → **+** (Nova automação).")
+                step(2, "Escolha **Transação**. Marque os cartões (Revolut, Wise, Swile…) e selecione **Executar imediatamente**.")
+                step(3, "Toque em **Nova automação em branco**, procure **Marley** e adicione **Registrar compra**.")
+                step(4, "Toque em **Valor** → Entrada do Atalho → **Valor**. Em **Comerciante** → Entrada do Atalho → **Comerciante**. Em **Cartão** (toque em \"mostrar mais\") → Entrada do Atalho → **Cartão**.")
+                step(5, "Pronto. A cada pagamento aparece um aviso rápido, e a compra fica em **A revisar** no topo do Fluxo.")
+                Button { if let u = URL(string: "shortcuts://") { openURL(u) } } label: { Label("Abrir o app Atalhos", systemImage: "arrow.up.forward.app") }
+            } header: { Text("Automação da Carteira") } footer: {
+                Text("A compra fica só neste iPhone até você confirmar: nada é lançado nem enviado ao Gist sozinho. Se um pagamento for recusado, a automação às vezes dispara mesmo assim — é só descartar.")
+            }
+            Section {
+                Text("Diga **\"Registrar compra no Marley\"** e responda o valor e o lugar. Também dá para pôr no **botão de Ação** (Ajustes → Botão de Ação → Atalho → Registrar compra).")
+            } header: { Text("Pela Siri ou pelo botão de Ação") }
+        }
+        .navigationTitle("Apple Pay → Marley")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(n)").font(.subheadline.weight(.bold)).foregroundStyle(.white)
+                .frame(width: 24, height: 24).background(Color.marleyAccent, in: .circle)
+            Text(text).font(.subheadline)
+        }
     }
 }

@@ -151,6 +151,24 @@ final class AppStore {
         }
     }
 
+    // MARK: A revisar (compras capturadas pela Carteira / Siri)
+
+    private var captureSuggester: Capture.Suggester { cached("suggester") { Capture.Suggester(data) } }
+    func suggestion(for d: CaptureDraft) -> Capture.Suggestion { captureSuggester.suggest(d) }
+    /// Lança uma compra como sugerida (com a pílula de impacto) e tira da caixa.
+    func confirmDraft(_ d: CaptureDraft) {
+        let s = suggestion(for: d)
+        addTransaction(date: d.date, desc: s.desc, acct: s.acct, amount: d.amount, isIncome: d.isIncome, cat: s.cat, notes: "",
+                       recurring: false, uncertain: false, installments: 1)
+        CaptureCenter.shared.remove(d.id)
+    }
+    /// Lança várias de uma vez, numa só edição.
+    func confirmDrafts(_ drafts: [CaptureDraft]) {
+        let sg = captureSuggester
+        edit { doc in for d in drafts { doc.txns.append(Capture.makeTxn(d, sg.suggest(d), id: doc.nextId)) } }
+        for d in drafts { CaptureCenter.shared.remove(d.id) }
+    }
+
     private func persist() {
         do { try local.save(data) } catch { syncStatus = .error("Não consegui salvar no aparelho: \(error.localizedDescription)") }
     }

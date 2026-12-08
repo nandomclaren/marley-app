@@ -36,6 +36,7 @@ struct TxnEditor: View {
     enum Field { case amount, desc, notes }
 
     var editing: Txn? { if case .edit(let t) = target { return t }; return nil }
+    var draft: CaptureDraft? { if case .draft(let d) = target { return d }; return nil }
     var amount: Double? { parseAmount(amountText).flatMap { $0 > 0 ? $0 : nil } }
     var valid: Bool {
         guard amount != nil, !desc.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
@@ -121,7 +122,7 @@ struct TxnEditor: View {
           }
             .keypadHost()
             .keyboardDismissable()
-            .navigationTitle(editing == nil ? "Nova transação" : "Editar")
+            .navigationTitle(editing != nil ? "Editar" : draft != nil ? "Revisar compra" : "Nova transação")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { if dirty { confirmDiscard = true } else { dismiss() } } }
@@ -186,6 +187,10 @@ struct TxnEditor: View {
             amountText = t.amount < 0.005 ? "" : String(format: "%.2f", t.amount).replacingOccurrences(of: ".", with: ",")
             desc = t.desc; date = Day.date(t.date) ?? Date(); acct = Accounts.all.contains(t.acct) ? t.acct : "Revolut"
             recurring = t.recurring || t.style == "fixed"; uncertain = t.isUncertain; cat = t.cat; notes = t.notes; catTouched = true
+        } else if let dr = draft {
+            let s = store.suggestion(for: dr)
+            isIncome = dr.isIncome; amountText = Calc.format(dr.amount); desc = s.desc
+            date = Day.date(dr.date) ?? Date(); acct = s.acct; cat = s.cat; catTouched = !s.cat.isEmpty
         } else {
             if case .new(let a?) = target { acct = a }
             // lançando várias de outro dia em sequência: abre no mesmo dia da anterior (por 10 minutos)
@@ -212,6 +217,7 @@ struct TxnEditor: View {
         } else {
             store.addTransaction(date: ds, desc: d, acct: acct, amount: amount, isIncome: isIncome, cat: cat, notes: n,
                                  recurring: recurring, uncertain: uncertain, installments: installments)
+            if let dr = draft { CaptureCenter.shared.remove(dr.id) }
         }
         dismiss()
     }
