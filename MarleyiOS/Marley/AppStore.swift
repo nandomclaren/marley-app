@@ -2,6 +2,8 @@ import SwiftUI
 import UIKit
 import MarleyCore
 
+enum AppTab: Hashable { case fluxo, contas, budget, reflect, ia }
+
 enum SyncStatus: Equatable {
     case unconfigured, idle, syncing, synced, error(String), blocked([String])
 }
@@ -38,6 +40,11 @@ final class AppStore {
     var impact: CategoryImpact?
     var showSettings = false
     var launchedOnce = false
+    /// Aba aberta, e o que os widgets/atalhos pedem para abrir (marley://new, marley://review…).
+    var selectedTab: AppTab = .fluxo
+    var globalEditor: EditorTarget?
+    var showReview = false
+    @ObservationIgnored private let widgets = WidgetPublisher()
 
     @ObservationIgnored let local = LocalStore.appSupport()
     @ObservationIgnored private var syncState: SyncState
@@ -58,6 +65,7 @@ final class AppStore {
         ai = AIChat(streamer: KeychainAnthropicStreamer(), conversation: saved,
                     getData: { [unowned self] in self.data },
                     mutateData: { [unowned self] change in self.edit(change) })
+        CaptureCenter.shared.onChange = { [unowned self] in self.publishWidgets() }
         ai.persist = { conv in
             if let conv { try? Data(conv.toJSON().utf8).write(to: chatFile, options: .atomic) }
             else { try? FileManager.default.removeItem(at: chatFile) }
@@ -74,6 +82,7 @@ final class AppStore {
         guard now != today else { return }
         let oldMonth = String(today.prefix(7)), newMonth = String(now.prefix(7))
         today = now
+        publishWidgets()
         // virou o mês e você estava no mês corrente: acompanha o mês novo
         if oldMonth != newMonth && selectedMonth == oldMonth && data.months.contains(newMonth) { selectedMonth = newMonth }
         runMonthMaintenance()
@@ -113,6 +122,24 @@ final class AppStore {
     private func setData(_ d: AppData) {
         data = d
         dataVersion &+= 1
+        publishWidgets()
+    }
+    /// Atualiza o resumo que os widgets leem (A Alocar, saldo, categorias, atrasadas, a revisar).
+    func publishWidgets() {
+        widgets.publish { [unowned self] in WidgetSnapshot.make(self.data, today: self.today, reviewCount: CaptureCenter.shared.drafts.count) }
+    }
+
+    /// Links dos widgets e do controle da Central de Controle.
+    func open(_ url: URL) {
+        guard url.scheme == "marley" else { return }
+        showSettings = false
+        switch url.host() {
+        case "new": selectedTab = .fluxo; globalEditor = .new(acct: nil)
+        case "review": selectedTab = .fluxo; showReview = true
+        case "budget": selectedTab = .budget
+        case "contas": selectedTab = .contas
+        default: selectedTab = .fluxo
+        }
     }
 
     // MARK: Cálculos guardados (refeitos só quando os dados ou o dia mudam)

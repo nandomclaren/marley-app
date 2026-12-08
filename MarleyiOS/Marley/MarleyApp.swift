@@ -18,6 +18,7 @@ struct MarleyApp: App {
             case .active:
                 store.refreshDay()
                 CaptureCenter.shared.reload()
+                store.publishWidgets()
                 if store.launchedOnce { Task { await store.syncNow() } }
             case .background: store.flushPendingPush()
             default: break

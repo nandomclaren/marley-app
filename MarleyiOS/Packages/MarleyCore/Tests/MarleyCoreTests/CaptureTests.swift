@@ -79,3 +79,24 @@ final class CaptureTests: XCTestCase {
         XCTAssertEqual(t.out, 4); XCTAssertFalse(t.cleared); XCTAssertEqual(t.acct, "Wise"); XCTAssertEqual(t.cat, "c")
     }
 }
+
+final class WidgetSnapshotTests: XCTestCase {
+    func testMakePickAndRoundTrip() throws {
+        let d = makeData([
+            T(1, "2026-11-02", "Monoprix", out: 20, cat: "🛒 Courses & Marché"),
+            T(2, "2026-11-03", "Resto", out: 30, cat: "🍕 Uber Eats & Restos"),
+            T(3, "2026-11-01", "Esquecida", out: 5),
+        ], budgets: [("2026-11", [("🛒 Courses & Marché", 100), ("🍕 Uber Eats & Restos", 10)])])
+        let s = WidgetSnapshot.make(d, today: "2026-11-05", reviewCount: 2)
+        XCTAssertEqual(s.month, "2026-11")
+        XCTAssertEqual(s.overdueCount, 3)
+        XCTAssertEqual(s.reviewCount, 2)
+        XCTAssertEqual(s.categories.map(\.cat), ["🍕 Uber Eats & Restos", "🛒 Courses & Marché"])
+        XCTAssertEqual(s.pick([], count: 5).first?.cat, "🍕 Uber Eats & Restos") // estourada primeiro
+        XCTAssertEqual(s.pick(["🛒 Courses & Marché", "💊 Inexistente"], count: 5).map(\.available), [80, 0])
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ws-\(UUID().uuidString)")
+        s.save(to: dir)
+        XCTAssertEqual(WidgetSnapshot.load(from: dir), s)
+        try? FileManager.default.removeItem(at: dir)
+    }
+}

@@ -8,12 +8,12 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var store = store
-        TabView {
-            Tab("Fluxo", systemImage: "list.bullet.rectangle.portrait") { FluxoView() }
-            Tab("Contas", systemImage: "building.columns") { ContasView() }
-            Tab("Budget", systemImage: "chart.pie") { BudgetView() }
-            Tab("Reflect", systemImage: "sparkles") { ReflectView() }
-            Tab("IA", systemImage: "bubble.left.and.text.bubble.right") { AIView() }
+        TabView(selection: $store.selectedTab) {
+            Tab("Fluxo", systemImage: "list.bullet.rectangle.portrait", value: AppTab.fluxo) { FluxoView() }
+            Tab("Contas", systemImage: "building.columns", value: AppTab.contas) { ContasView() }
+            Tab("Budget", systemImage: "chart.pie", value: AppTab.budget) { BudgetView() }
+            Tab("Reflect", systemImage: "sparkles", value: AppTab.reflect) { ReflectView() }
+            Tab("IA", systemImage: "bubble.left.and.text.bubble.right", value: AppTab.ia) { AIView() }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
         // meia-noite com o app aberto, ou mudança de data/fuso no iPhone
@@ -27,6 +27,9 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $store.showSettings) { SettingsView() }
+        .sheet(item: $store.globalEditor) { TxnEditor(target: $0) }
+        .sheet(isPresented: $store.showReview) { ReviewSheet() }
+        .onOpenURL { store.open($0) }
         .alert(store.pendingQuestion?.title ?? "", isPresented: Binding(get: { store.pendingQuestion != nil }, set: { _ in }), presenting: store.pendingQuestion) { q in
             Button(q.confirm, role: q.destructive ? .destructive : nil) { store.pendingQuestion = nil; q.resume(true) }
             Button(q.cancel, role: .cancel) { store.pendingQuestion = nil; q.resume(false) }
