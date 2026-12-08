@@ -33,7 +33,9 @@ struct ReflectView: View {
                             }
                         }
                     }
+                    ForecastCard()
                     SpendingBreakdownCard(month: m) { cat in path.append(cat) }
+                    MonthReviewCard()
                     card("Entradas vs saídas", systemImage: "chart.bar.fill") {
                         // cada barra empilha o que já aconteceu (cor cheia) e o que ainda é projetado (cor clara)
                         let flows = months.map { mo in

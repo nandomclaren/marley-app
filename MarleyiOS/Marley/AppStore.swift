@@ -175,6 +175,13 @@ final class AppStore {
     func accountSummary(_ a: String) -> Ledger.AccountSummary { cached("acct:\(a)") { Ledger.accountSummary(data, a, today: today) } }
     func accountRows(_ a: String, _ m: String) -> [Ledger.RunningRow] { cached("acctRows:\(a):\(m)") { Ledger.accountRows(data, a, month: m) } }
     func monthOverview(_ m: String) -> Ledger.MonthOverview { cached("overview:\(m)") { Ledger.monthOverview(data, month: m, today: today) } }
+    func forecast(days: Int) -> Forecast.Result { cached("forecast:\(days)") { Forecast.run(data, today: today, days: days) } }
+    func monthReview(_ m: String) -> MonthReview { cached("review:\(m)") { MonthReview.make(data, month: m, today: today) } }
+    /// Abre a aba IA e manda a pergunta.
+    func askAI(_ text: String) {
+        selectedTab = .ia
+        Task { await ai.send(text) }
+    }
     /// Descrições já usadas, da mais recente para a mais antiga, sem repetir (para as sugestões do editor).
     var pastDescriptions: [(bare: String, desc: String)] {
         cached("descs") {
