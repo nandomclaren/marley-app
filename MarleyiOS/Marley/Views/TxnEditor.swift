@@ -202,7 +202,27 @@ struct TxnEditor: View {
                 if groupLocked {
                     Section { Label("Tem parte reconciliada 🔒: valores, contas e datas não podem mudar.", systemImage: "lock.fill").font(.footnote) }
                 }
-                Section { TextField("Notas", text: $notes, axis: .vertical).focused($focus, equals: .notes) }.id("notes")
+                Section {
+                    TextField("Notas", text: $notes, axis: .vertical).focused($focus, equals: .notes)
+                    // tags já usadas: um toque acrescenta "#tag" às notas
+                    let used = Set(Tags.extract(notes))
+                    let tags = store.recentTags.filter { !used.contains($0) }.prefix(8)
+                    if focus == .notes && !tags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack {
+                                ForEach(Array(tags), id: \.self) { t in
+                                    Button { notes = (notes.trimmingCharacters(in: .whitespaces) + " #\(t)").trimmingCharacters(in: .whitespaces) } label: {
+                                        Text("#\(t)").font(.subheadline).foregroundStyle(Color.marleyAccent)
+                                            .padding(.horizontal, 10).padding(.vertical, 5)
+                                            .background(Color.marleyAccent.opacity(0.12), in: .capsule)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                } footer: { if focus == .notes { Text("Use #tags para somar viagens e eventos no Reflect.") } }
+                .id("notes")
                 if let t = editing {
                     Section {
                         Button("Apagar transação", role: .destructive) { deleting = t }

@@ -4,7 +4,7 @@ import MarleyCore
 
 struct ReflectView: View {
     @Environment(AppStore.self) private var store
-    @State private var path: [String] = []
+    @State private var path = NavigationPath()
 
     var body: some View {
         let d = store.data, today = store.today
@@ -36,6 +36,8 @@ struct ReflectView: View {
                     ForecastCard()
                     SpendingBreakdownCard(month: m) { cat in path.append(cat) }
                     MonthReviewCard()
+                    SubscriptionsCard()
+                    TagsCard { tag in path.append(TagRoute(tag: tag)) }
                     card("Entradas vs saídas", systemImage: "chart.bar.fill") {
                         // cada barra empilha o que já aconteceu (cor cheia) e o que ainda é projetado (cor clara)
                         let flows = months.map { mo in
@@ -80,6 +82,7 @@ struct ReflectView: View {
             .navigationTitle("Reflect")
             // subcategoria tocada no card de gastos → mesma tela de detalhe do Budget; "voltar" volta ao Reflect
             .navigationDestination(for: String.self) { CategoryDetailView(cat: $0) }
+            .navigationDestination(for: TagRoute.self) { TagDetailView(tag: $0.tag) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) { MonthMenu(hideFebruary: true) }

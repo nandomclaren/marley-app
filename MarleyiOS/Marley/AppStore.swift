@@ -186,6 +186,13 @@ final class AppStore {
     }
     func setGoal(_ cat: String, _ g: Goal?) { edit { $0.setGoal(cat, g) } }
 
+    var subscriptions: [Subscriptions.Item] { cached("subs") { Subscriptions.list(data, today: today) } }
+    var tagSummaries: [Tags.Summary] { cached("tags") { Tags.summaries(data) } }
+    /// Tags usadas por último primeiro (para as sugestões nas notas).
+    var recentTags: [String] { tagSummaries.map(\.tag) }
+    var payeeDuplicates: [Payees.Group] { cached("payees") { Payees.duplicates(data) } }
+    func mergePayees(_ from: Set<String>, into to: String) { edit { Payees.rename(&$0, from: from, to: to) } }
+
     func forecast(days: Int) -> Forecast.Result { cached("forecast:\(days)") { Forecast.run(data, today: today, days: days) } }
     func monthReview(_ m: String) -> MonthReview { cached("review:\(m)") { MonthReview.make(data, month: m, today: today) } }
     /// Abre a aba IA e manda a pergunta.

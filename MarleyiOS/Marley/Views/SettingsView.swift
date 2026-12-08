@@ -48,6 +48,14 @@ struct SettingsView: View {
                 NotificationSettingsSection()
 
                 Section {
+                    NavigationLink { PayeesView() } label: {
+                        HStack { Label("Organizar descrições", systemImage: "text.badge.checkmark"); Spacer()
+                            let n = store.payeeDuplicates.count
+                            if n > 0 { Text("\(n)").foregroundStyle(.secondary) } }
+                    }
+                } header: { Text("Organização") }
+
+                Section {
                     NavigationLink { CaptureSetupView() } label: { Label("Lançar compras do Apple Pay", systemImage: "creditcard.and.123") }
                 } header: { Text("Captura automática") } footer: {
                     Text("Cada pagamento com cartão da Carteira cai em \"A revisar\" já com descrição, categoria e conta sugeridas.")
