@@ -175,6 +175,17 @@ final class AppStore {
     func accountSummary(_ a: String) -> Ledger.AccountSummary { cached("acct:\(a)") { Ledger.accountSummary(data, a, today: today) } }
     func accountRows(_ a: String, _ m: String) -> [Ledger.RunningRow] { cached("acctRows:\(a):\(m)") { Ledger.accountRows(data, a, month: m) } }
     func monthOverview(_ m: String) -> Ledger.MonthOverview { cached("overview:\(m)") { Ledger.monthOverview(data, month: m, today: today) } }
+    // MARK: Metas
+    func goalStatus(_ cat: String, _ m: String) -> Goals.Status? { cached("goals:\(m)") { Dictionary(uniqueKeysWithValues: Categories.all.compactMap { c in Goals.status(data, cat: c, month: m).map { (c, $0) } }) }[cat] }
+    func goalPlan(_ m: String) -> [(cat: String, amount: Double)] { Goals.plan(data, month: m, today: today) }
+    func assignUnderfunded(_ m: String) { let p = goalPlan(m); guard !p.isEmpty else { return }; edit { Goals.apply(&$0, month: m, plan: p) } }
+    func assign(cat: String, amount: Double) {
+        guard amount > 0.004 else { return }
+        let m = selectedMonth
+        withImpact(cat: cat, month: m) { edit { Goals.apply(&$0, month: m, plan: [(cat, amount)]) } }
+    }
+    func setGoal(_ cat: String, _ g: Goal?) { edit { $0.setGoal(cat, g) } }
+
     func forecast(days: Int) -> Forecast.Result { cached("forecast:\(days)") { Forecast.run(data, today: today, days: days) } }
     func monthReview(_ m: String) -> MonthReview { cached("review:\(m)") { MonthReview.make(data, month: m, today: today) } }
     /// Abre a aba IA e manda a pergunta.

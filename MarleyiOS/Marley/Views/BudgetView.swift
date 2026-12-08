@@ -4,6 +4,7 @@ import MarleyCore
 struct BudgetView: View {
     @Environment(AppStore.self) private var store
     @State private var moving = false
+    @State private var confirmAssign = false
 
     var body: some View {
         let m = store.selectedMonth
@@ -23,6 +24,26 @@ struct BudgetView: View {
                     }
                 }
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                let plan = store.goalPlan(m)
+                if !plan.isEmpty {
+                    Section {
+                        Button { confirmAssign = true } label: {
+                            HStack {
+                                Label("Atribuir o que falta para as metas", systemImage: "target")
+                                Spacer()
+                                Text(Money.eur(plan.reduce(0) { $0 + $1.amount })).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .confirmationDialog("Atribuir o que falta?", isPresented: $confirmAssign, titleVisibility: .visible) {
+                        Button("Atribuir \(Money.eur(plan.reduce(0) { $0 + $1.amount }))") { store.assignUnderfunded(m) }
+                        Button("Cancelar", role: .cancel) {}
+                    } message: {
+                        Text(plan.prefix(6).map { "\(Categories.name($0.cat)): \(Money.eur($0.amount))" }.joined(separator: "\n")
+                             + (plan.count > 6 ? "\n… e mais \(plan.count - 6)" : "")
+                             + "\n\nSai de A Alocar, primeiro as metas mensais e depois as com data. Nunca passa do que há em A Alocar.")
+                    }
+                }
                 if !attention.isEmpty {
                     Section("Precisa de atenção") { ForEach(attention) { line($0) } }
                 }
@@ -61,6 +82,12 @@ struct BudgetView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Categories.name(l.cat)).lineLimit(1)
                     Text("Orçado \(Money.eur(l.budgeted)) · Gasto \(Money.eur(l.spent))").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if let g = store.goalStatus(l.cat, store.selectedMonth) {
+                        HStack(spacing: 6) {
+                            ProgressView(value: g.progress).tint(g.funded ? Color.moneyIn : Color.orange).frame(width: 60)
+                            Text(g.funded ? "meta ✓" : "faltam \(Money.eur(g.needed))").font(.caption2).foregroundStyle(g.funded ? Color.moneyIn : Color.orange)
+                        }
+                    }
                 }
                 Spacer()
                 AvailablePill(value: l.available, funded: l.carry + l.budgeted)
@@ -113,6 +140,7 @@ struct CategoryDetailView: View {
                 }
                 LabeledContent("Gasto", value: Money.eur(line.spent))
             }
+            GoalSection(cat: cat)
             if byDesc.count > 1 {
                 Section("Por descrição") {
                     ForEach(byDesc) { d in
