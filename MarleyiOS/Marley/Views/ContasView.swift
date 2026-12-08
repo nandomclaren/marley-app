@@ -10,9 +10,12 @@ struct ContasView: View {
     @State private var deleting: Txn?
     @State private var reconciling = false
     @State private var showUpcoming = false
+    @State private var query = ""
+    @State private var showOverdue = false
 
     var body: some View {
         let today = store.today
+        let overdueCount = Ledger.overdue(store.data, today: today, acct: acct).count
         let s = store.accountSummary(acct)
         let rows = store.accountRows(acct, store.selectedMonth).filter { !hideCleared || (!$0.txn.cleared && !$0.txn.locked) }
         let future = rows.filter { $0.txn.date > today }.reversed()
@@ -30,6 +33,13 @@ struct ContasView: View {
                     }
                 }
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+              if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                // busca em todos os meses, só nesta conta
+                SearchResultsSections(results: TxnSearch.run(store.data, query: query, acct: acct)) { t in txnRow(t, balance: nil, showDate: true) }
+              } else {
+                if overdueCount > 0 {
+                    Section { OverdueBanner(count: overdueCount) { showOverdue = true } }
+                }
                 if !future.isEmpty {
                     Section {
                         DisclosureGroup(isExpanded: $showUpcoming) {
@@ -47,7 +57,10 @@ struct ContasView: View {
                 if past.isEmpty {
                     Section { Text(hideCleared ? "Nenhuma transação uncleared neste mês." : "Nada neste mês.").foregroundStyle(.secondary) }
                 }
+              }
             }
+            .searchable(text: $query, prompt: "Valor, descrição ou notas")
+            .sheet(isPresented: $showOverdue) { OverdueSheet(acct: acct) }
             .navigationTitle(acct)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -69,8 +82,11 @@ struct ContasView: View {
         }
     }
 
-    func row(_ r: Ledger.RunningRow) -> some View {
-        TxnRow(txn: r.txn, balance: r.total)
+    func row(_ r: Ledger.RunningRow) -> some View { txnRow(r.txn, balance: r.total, showDate: false) }
+
+    func txnRow(_ t: Txn, balance: Double?, showDate: Bool) -> some View {
+        let r = (txn: t, total: balance)
+        return TxnRow(txn: t, balance: balance, isOverdue: Ledger.isOverdue(t, today: store.today), showDate: showDate)
             .contentShape(.rect)
             .onTapGesture { editor = .edit(r.txn) }
             .swipeActions(edge: .leading) {

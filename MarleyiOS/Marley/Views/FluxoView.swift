@@ -14,18 +14,28 @@ struct FluxoView: View {
     @State private var clearing: Txn?
     @State private var deleting: Txn?
     @State private var showUpcoming = false
+    @State private var query = ""
+    @State private var showOverdue = false
 
     var body: some View {
         let rows = store.monthRows(store.selectedMonth)
         let today = store.today
+        let overdueCount = Ledger.overdue(store.data, today: today).count
         // Mais distante no topo, mais próxima embaixo (colada no dia de hoje), como no web e no Android.
         let upcoming = Array(rows.filter { $0.txn.date > today }.reversed())
         let past = rows.filter { $0.txn.date <= today }.reversed()
         let days = Dictionary(grouping: past, by: { $0.txn.date })
         NavigationStack {
             List {
+              if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                // busca em todos os meses
+                SearchResultsSections(results: TxnSearch.run(store.data, query: query)) { t in txnRow(t, balance: nil, showDate: true) }
+              } else {
                 Section { summary(rows) }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                if overdueCount > 0 {
+                    Section { OverdueBanner(count: overdueCount) { showOverdue = true } }
+                }
                 if !upcoming.isEmpty {
                     Section {
                         DisclosureGroup(isExpanded: $showUpcoming) {
@@ -40,7 +50,10 @@ struct FluxoView: View {
                     Section(dayTitle(day, today: today)) { ForEach(days[day]!) { r in row(r) } }
                 }
                 if rows.isEmpty { ContentUnavailableView("Nenhuma transação neste mês", systemImage: "tray") }
+              }
             }
+            .searchable(text: $query, prompt: "Valor, descrição ou notas")
+            .sheet(isPresented: $showOverdue) { OverdueSheet() }
             .navigationTitle(Day.monthLabel(store.selectedMonth))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -68,8 +81,11 @@ struct FluxoView: View {
         }
     }
 
-    func row(_ r: Ledger.RunningRow) -> some View {
-        TxnRow(txn: r.txn, balance: r.total)
+    func row(_ r: Ledger.RunningRow) -> some View { txnRow(r.txn, balance: r.total, showDate: false) }
+
+    func txnRow(_ t: Txn, balance: Double?, showDate: Bool) -> some View {
+        let r = (txn: t, total: balance)
+        return TxnRow(txn: t, balance: balance, isOverdue: Ledger.isOverdue(t, today: store.today), showDate: showDate)
             .contentShape(.rect)
             .onTapGesture { editor = .edit(r.txn) }
             .swipeActions(edge: .leading) { clearAction(r.txn) }
@@ -94,6 +110,10 @@ struct FluxoView: View {
 struct TxnRow: View {
     let txn: Txn
     var balance: Double? = nil
+    /// Passada e ainda sem Cleared: mostra um reloginho laranja.
+    var isOverdue = false
+    /// Na busca (vários meses), a data aparece no começo da linha de baixo.
+    var showDate = false
 
     var body: some View {
         let missingCat = txn.out > 0 && txn.cat.isEmpty
@@ -123,12 +143,13 @@ struct TxnRow: View {
     }
 
     var subtitle: String {
-        var parts = [txn.acct]
+        var parts = showDate ? [Day.short(txn.date), txn.acct] : [txn.acct]
         if !txn.cat.isEmpty { parts.append(Categories.name(txn.cat)) } else if txn.out > 0 { parts.append("sem categoria") }
         if !txn.notes.isEmpty { parts.append(txn.notes) }
         return parts.joined(separator: " · ")
     }
     @ViewBuilder var statusIcon: some View {
+        if isOverdue { Image(systemName: "clock.badge.exclamationmark").font(.caption2).foregroundStyle(.orange) }
         if txn.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary) }
         else if txn.cleared { Image(systemName: "checkmark.circle.fill").font(.caption2).foregroundStyle(Color.moneyIn) }
     }
