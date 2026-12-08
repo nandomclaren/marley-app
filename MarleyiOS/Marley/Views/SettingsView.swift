@@ -45,6 +45,8 @@ struct SettingsView: View {
                     Text("Chave da API Anthropic (console.anthropic.com → API Keys). Fica só no Keychain deste iPhone.")
                 }
 
+                NotificationSettingsSection()
+
                 Section {
                     NavigationLink { CaptureSetupView() } label: { Label("Lançar compras do Apple Pay", systemImage: "creditcard.and.123") }
                 } header: { Text("Captura automática") } footer: {
@@ -145,6 +147,27 @@ struct CaptureSetupView: View {
             Text("\(n)").font(.subheadline.weight(.bold)).foregroundStyle(.white)
                 .frame(width: 24, height: 24).background(Color.marleyAccent, in: .circle)
             Text(text).font(.subheadline)
+        }
+    }
+}
+
+/// Liga/desliga as notificações locais e escolhe quais.
+struct NotificationSettingsSection: View {
+    @State private var notifier = Notifier.shared
+    var body: some View {
+        Section {
+            Toggle("Notificações", isOn: Binding(get: { notifier.enabled }, set: { on in
+                if on { Task { await notifier.enable() } } else { notifier.enabled = false }
+            }))
+            if notifier.enabled {
+                Toggle("Contas de amanhã (19h da véspera)", isOn: $notifier.prefs.due)
+                Toggle("Passadas sem Cleared (9h)", isOn: $notifier.prefs.overdue)
+                Toggle("Compras a revisar (20h)", isOn: $notifier.prefs.review)
+                Toggle("Resumo da semana (domingo, 19h)", isOn: $notifier.prefs.weekly)
+            }
+        } header: { Text("Avisos") } footer: {
+            Text(notifier.denied ? "O iOS bloqueou as notificações do Marley. Ative em Ajustes → Notificações → Marley."
+                                 : "Gerados no próprio iPhone a partir dos seus dados; nada passa por servidor.")
         }
     }
 }

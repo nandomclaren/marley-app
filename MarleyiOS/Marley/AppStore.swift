@@ -66,6 +66,8 @@ final class AppStore {
                     getData: { [unowned self] in self.data },
                     mutateData: { [unowned self] change in self.edit(change) })
         CaptureCenter.shared.onChange = { [unowned self] in self.publishWidgets() }
+        Notifier.shared.changed = { [unowned self] in self.publishWidgets() }
+        Notifier.shared.openURL = { [unowned self] url in self.open(url) }
         ai.persist = { conv in
             if let conv { try? Data(conv.toJSON().utf8).write(to: chatFile, options: .atomic) }
             else { try? FileManager.default.removeItem(at: chatFile) }
@@ -125,8 +127,14 @@ final class AppStore {
         publishWidgets()
     }
     /// Atualiza o resumo que os widgets leem (A Alocar, saldo, categorias, atrasadas, a revisar).
+    /// Também refaz as notificações locais, que dependem dos mesmos dados.
     func publishWidgets() {
         widgets.publish { [unowned self] in WidgetSnapshot.make(self.data, today: self.today, reviewCount: CaptureCenter.shared.drafts.count) }
+        Notifier.shared.reschedule { [unowned self] in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
+            return Reminders.plan(self.data, today: Day.today(), nowMinutes: (c.hour ?? 0) * 60 + (c.minute ?? 0),
+                                  reviewCount: CaptureCenter.shared.drafts.count, prefs: Notifier.shared.prefs)
+        }
     }
 
     /// Links dos widgets e do controle da Central de Controle.

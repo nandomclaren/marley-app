@@ -41,6 +41,16 @@ public enum Day {
         return Calendar(identifier: .gregorian).date(from: c)
     }
     public static func string(_ date: Date, calendar: Calendar = .current) -> String { today(date, calendar: calendar) }
+    public static func addDays(_ d: String, _ n: Int) -> String {
+        let cal = Calendar(identifier: .gregorian)
+        guard let x = date(d), let y = cal.date(byAdding: .day, value: n, to: x) else { return d }
+        return today(y, calendar: cal)
+    }
+    /// 1 = domingo … 7 = sábado.
+    public static func weekday(_ d: String) -> Int {
+        guard let x = date(d) else { return 1 }
+        return Calendar(identifier: .gregorian).component(.weekday, from: x)
+    }
     public static func daysBetween(_ a: String, _ b: String) -> Int {
         guard let x = date(a), let y = date(b) else { return 0 }
         return Int(((y.timeIntervalSince(x)) / 86400).rounded())
