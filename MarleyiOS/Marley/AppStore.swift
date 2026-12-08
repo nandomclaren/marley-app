@@ -26,6 +26,13 @@ struct CategoryImpact: Identifiable, Equatable {
     let afterFunded: Double
 }
 
+struct UndoState: Identifiable {
+    let id = UUID()
+    let label: String
+    let before: AppData
+    let version: Int
+}
+
 struct PendingQuestion: Identifiable {
     let id = UUID()
     let title: String
@@ -53,6 +60,8 @@ final class AppStore {
     var selectedTab: AppTab = .fluxo
     var globalEditor: EditorTarget?
     var showReview = false
+    /// "Desfazer" da última exclusão/edição (some se qualquer outra coisa mudar os dados).
+    var undo: UndoState?
     @ObservationIgnored private let widgets = WidgetPublisher()
 
     @ObservationIgnored let local = LocalStore.appSupport()
@@ -133,7 +142,23 @@ final class AppStore {
     private func setData(_ d: AppData) {
         data = d
         dataVersion &+= 1
+        if let u = undo, u.version != dataVersion { undo = nil } // outra mudança: o desfazer anterior não vale mais
         publishWidgets()
+    }
+    /// Roda uma ação do usuário guardando o estado anterior para o "Desfazer".
+    private func undoable(_ label: String, _ action: () -> Void) {
+        let before = data
+        undo = nil
+        action()
+        guard data != before else { return }
+        undo = UndoState(label: label, before: before, version: dataVersion)
+    }
+    func performUndo() {
+        guard let u = undo, u.version == dataVersion else { undo = nil; return }
+        undo = nil
+        local.snapshot(data, reason: "antes-de-desfazer")
+        edit { $0 = u.before }
+        undo = nil
     }
     /// Atualiza o resumo que os widgets leem (A Alocar, saldo, categorias, atrasadas, a revisar).
     /// Também refaz as notificações locais, que dependem dos mesmos dados.
@@ -178,7 +203,7 @@ final class AppStore {
     // MARK: Metas
     func goalStatus(_ cat: String, _ m: String) -> Goals.Status? { cached("goals:\(m)") { Dictionary(uniqueKeysWithValues: Categories.all.compactMap { c in Goals.status(data, cat: c, month: m).map { (c, $0) } }) }[cat] }
     func goalPlan(_ m: String) -> [(cat: String, amount: Double)] { Goals.plan(data, month: m, today: today) }
-    func assignUnderfunded(_ m: String) { let p = goalPlan(m); guard !p.isEmpty else { return }; edit { Goals.apply(&$0, month: m, plan: p) } }
+    func assignUnderfunded(_ m: String) { let p = goalPlan(m); guard !p.isEmpty else { return }; undoable("Metas atribuídas") { edit { Goals.apply(&$0, month: m, plan: p) } } }
     func assign(cat: String, amount: Double) {
         guard amount > 0.004 else { return }
         let m = selectedMonth
@@ -191,7 +216,7 @@ final class AppStore {
     /// Tags usadas por último primeiro (para as sugestões nas notas).
     var recentTags: [String] { tagSummaries.map(\.tag) }
     var payeeDuplicates: [Payees.Group] { cached("payees") { Payees.duplicates(data) } }
-    func mergePayees(_ from: Set<String>, into to: String) { edit { Payees.rename(&$0, from: from, to: to) } }
+    func mergePayees(_ from: Set<String>, into to: String) { undoable("Descrições juntadas") { edit { Payees.rename(&$0, from: from, to: to) } } }
 
     func forecast(days: Int) -> Forecast.Result { cached("forecast:\(days)") { Forecast.run(data, today: today, days: days) } }
     func monthReview(_ m: String) -> MonthReview { cached("review:\(m)") { MonthReview.make(data, month: m, today: today) } }
@@ -290,13 +315,14 @@ final class AppStore {
             }
         }
     }
-    func delete(_ ids: Set<Int>) { edit { Ledger.delete(&$0, ids: ids) } }
+    func delete(_ ids: Set<Int>) { undoable(ids.count == 1 ? "Transação apagada" : "\(ids.count) transações apagadas") { edit { Ledger.delete(&$0, ids: ids) } } }
 
     // MARK: Transferências e compras divididas
 
     func saveTransfer(replacing existing: [Txn], date: String, from: String, to: String, amount: Double, desc: String, notes: String) {
         let fresh = existing.compactMap { data.txn($0.id) }
-        edit { Groups.saveTransfer(&$0, replacing: fresh, date: date, from: from, to: to, amount: amount, desc: desc, notes: notes) }
+        let save = { self.edit { Groups.saveTransfer(&$0, replacing: fresh, date: date, from: from, to: to, amount: amount, desc: desc, notes: notes) } }
+        if fresh.isEmpty { save() } else { undoable("Transferência alterada", save) }
     }
     func saveSplit(replacing existing: [Txn], date: String, desc: String, acct: String, notes: String, isIncome: Bool, uncertain: Bool,
                    lines: [Groups.SplitLine], recurring: Bool = false) {
@@ -308,9 +334,10 @@ final class AppStore {
                 if recurring, lines.count == 1, let id = fresh.first?.id { d.update(id) { $0.recurring = true } }
             }
         }
-        if let single { withImpact(cat: single, month: String(date.prefix(7)), change) } else { change() }
+        let run = { if let single { self.withImpact(cat: single, month: String(date.prefix(7)), change) } else { change() } }
+        if fresh.isEmpty { run() } else { undoable("Alteração salva", run) }
     }
-    func deleteGroup(_ t: Txn) { edit { Groups.delete(&$0, t) } }
+    func deleteGroup(_ t: Txn) { undoable(t.isTransfer ? "Transferência apagada" : "Compra dividida apagada") { edit { Groups.delete(&$0, t) } } }
     /// Partes de uma compra dividida (vazio para transações simples), para as listas.
     func splitParts(_ t: Txn) -> [Txn] {
         guard let k = t.splitKey else { return [] }
@@ -337,11 +364,13 @@ final class AppStore {
     /// Edição com escopo para recorrentes (só esta / esta e as futuras / todas).
     func updateTransaction(_ original: Txn, with e: TxnEdit, scope: RecurringScope) {
         // como no web: a categoria nova (ou a antiga, se ficou sem), no mês da transação
-        withImpact(cat: e.cat.isEmpty ? original.cat : e.cat, month: String(e.date.prefix(7))) {
-            edit { Recurring.applyEdit(&$0, original: original, edit: e, scope: scope) }
+        undoable("Alteração salva") {
+            withImpact(cat: e.cat.isEmpty ? original.cat : e.cat, month: String(e.date.prefix(7))) {
+                edit { Recurring.applyEdit(&$0, original: original, edit: e, scope: scope) }
+            }
         }
     }
-    func deleteRecurring(_ t: Txn, scope: RecurringScope) { edit { Recurring.delete(&$0, t, scope: scope) } }
+    func deleteRecurring(_ t: Txn, scope: RecurringScope) { undoable(scope == .this ? "Transação apagada" : "Recorrentes apagadas") { edit { Recurring.delete(&$0, t, scope: scope) } } }
     /// toggleCleared(): returns false when the transaction is in the future and needs a date first.
     @discardableResult
     func toggleCleared(_ id: Int) -> Bool {
