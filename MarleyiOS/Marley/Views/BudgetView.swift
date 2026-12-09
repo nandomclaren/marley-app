@@ -179,15 +179,48 @@ struct MoveMoneySheet: View {
     @State private var from = Categories.all[0]
     @State private var to = Categories.all[1]
     @State private var amountText = ""
+    @State private var loaded = false
+
     var body: some View {
         let amount = parseAmount(amountText) ?? 0
+        let avail = Dictionary(uniqueKeysWithValues: store.categoryLines(store.selectedMonth).map { ($0.cat, $0.available) })
+        let fromNow = avail[from] ?? 0, toNow = avail[to] ?? 0
         NavigationStack {
             Form {
                 Section {
-                    Picker("De", selection: $from) { ForEach(Categories.all, id: \.self) { Text($0).tag($0) } }
-                    Picker("Para", selection: $to) { ForEach(Categories.all, id: \.self) { Text($0).tag($0) } }
-                    AmountField(placeholder: "Valor", text: $amountText, autoActivate: true)
-                } footer: { Text("Move orçado de \(Day.monthLabel(store.selectedMonth)) entre categorias.") }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Spacer(minLength: 0)
+                        Text("€").font(.title2).foregroundStyle(.secondary)
+                        AmountField(placeholder: "0,00", text: $amountText, font: .system(size: 40, weight: .bold), alignment: .center, autoActivate: true)
+                            .fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 8)
+                }
+                .listRowBackground(Color.clear)
+
+                Section {
+                    categoryRow("De", selection: $from, avail: avail, now: fromNow, after: fromNow - amount)
+                    HStack {
+                        Spacer()
+                        Button { (from, to) = (to, from) } label: { Image(systemName: "arrow.up.arrow.down.circle.fill").font(.title2) }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Inverter De e Para")
+                        Spacer()
+                    }
+                    .listRowBackground(Color.clear)
+                    categoryRow("Para", selection: $to, avail: avail, now: toNow, after: toNow + amount)
+                } footer: {
+                    Text(from == to ? "Escolha categorias diferentes." : "Move o orçado de \(Day.monthLabel(store.selectedMonth)) de uma categoria para a outra.")
+                }
+
+                if toNow < -0.004 && from != to {
+                    Section {
+                        Button { amountText = Calc.format(-toNow) } label: {
+                            Label("Cobrir o estouro de \(Categories.name(to)) (\(Money.eur(-toNow)))", systemImage: "bandage")
+                        }
+                    }
+                }
             }
             .keypadHost()
             .keyboardDismissable()
@@ -199,7 +232,33 @@ struct MoveMoneySheet: View {
                     Button("Mover") { store.moveMoney(from: from, to: to, amount: amount); dismiss() }.disabled(from == to || amount <= 0)
                 }
             }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                // sugere: para a categoria mais estourada, da que tem mais disponível
+                let lines = store.categoryLines(store.selectedMonth)
+                if let worst = lines.filter({ $0.available < -0.004 }).min(by: { $0.available < $1.available }) { to = worst.cat }
+                if let best = lines.filter({ $0.cat != to }).max(by: { $0.available < $1.available }) { from = best.cat }
+            }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.large])
+    }
+
+    func categoryRow(_ title: String, selection: Binding<String>, avail: [String: Double], now: Double, after: Double) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker(title, selection: selection) {
+                ForEach(Categories.all, id: \.self) { c in Text("\(c)  ·  \(Money.eur(avail[c] ?? 0))").tag(c) }
+            }
+            .pickerStyle(.navigationLink)
+            HStack(spacing: 6) {
+                Text("Disponível").font(.caption).foregroundStyle(.secondary)
+                Text(Money.eur(now)).font(.caption.monospacedDigit()).foregroundStyle(now < -0.004 ? Color.moneyOut : .secondary)
+                if abs(after - now) > 0.004 {
+                    Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.tertiary)
+                    Text(Money.eur(after)).font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(after < -0.004 ? Color.moneyOut : Color.moneyIn)
+                }
+            }
+        }
     }
 }
