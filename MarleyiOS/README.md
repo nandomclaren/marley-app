@@ -64,3 +64,13 @@ Depois escolha o Team de novo nos dois targets.
   - JSON sem perdas: a ordem dos campos e os campos desconhecidos são preservados.
   - Cálculos, sincronização e a IA.
 - `Marley/`: telas SwiftUI e estado do app (`AppStore`).
+
+### Teste no iPhone: recibo em compra dividida
+
+Use uma instalação de teste com dados fictícios, sem conectar o Gist da família.
+
+1. Abra uma compra nova no Fluxo, anexe uma imagem de teste em **Foto**, divida o valor entre duas categorias e salve.
+2. Reabra a compra: a miniatura deve aparecer. Toque nela e confira a imagem. Feche e reabra o app e repita a verificação.
+3. Na mesma compra, remova a imagem e anexe outra antes de salvar. Reabra e confira que aparece a nova. Repita e toque em **Desfazer** logo após salvar: a foto anterior deve voltar.
+4. Abra uma compra simples que já tenha foto, divida e salve; reabra e volte a uma categoria só. A mesma imagem deve aparecer em ambas as etapas.
+5. Confira que uma compra comum com foto e uma compra dividida sem foto continuam funcionando.
