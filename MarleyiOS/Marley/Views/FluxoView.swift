@@ -65,7 +65,8 @@ struct FluxoView: View {
                 if rows.isEmpty { ContentUnavailableView("Nenhuma transação neste mês", systemImage: "tray") }
               }
             }
-            .searchable(text: $query, prompt: "Valor, descrição ou notas")
+            .searchable(text: $query, prompt: "Valor, descrição, notas ou @categoria")
+            .searchSuggestions { CategorySearchSuggestions(query: query) }
             .sheet(isPresented: $showOverdue) { OverdueSheet() }
             .sheet(isPresented: $showReview) { ReviewSheet() }
             .navigationTitle(Day.monthLabel(store.selectedMonth))

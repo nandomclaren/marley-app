@@ -60,7 +60,8 @@ struct ContasView: View {
                 }
               }
             }
-            .searchable(text: $query, prompt: "Valor, descrição ou notas")
+            .searchable(text: $query, prompt: "Valor, descrição, notas ou @categoria")
+            .searchSuggestions { CategorySearchSuggestions(query: query) }
             .sheet(isPresented: $showOverdue) { OverdueSheet(acct: acct) }
             .navigationTitle(acct)
             .navigationBarTitleDisplayMode(.inline)

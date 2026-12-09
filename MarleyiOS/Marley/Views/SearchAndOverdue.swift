@@ -74,3 +74,18 @@ struct SearchResultsSections<Row: View>: View {
         }
     }
 }
+
+/// Ao digitar "@" (filtrar) ou "!@" (excluir), as categorias aparecem para tocar.
+struct CategorySearchSuggestions: View {
+    let query: String
+    var body: some View {
+        ForEach(TxnSearch.categorySuggestions(query)) { s in
+            HStack(spacing: 8) {
+                Text(s.cat.isEmpty ? "⚠️" : Categories.emoji(s.cat))
+                Text(s.cat.isEmpty ? "Sem categoria" : Categories.name(s.cat))
+                if s.exclude { Spacer(); Text("excluir").font(.caption).foregroundStyle(.secondary) }
+            }
+            .searchCompletion(s.completion)
+        }
+    }
+}

@@ -42,3 +42,40 @@ final class SearchTests: XCTestCase {
         XCTAssertFalse(Ledger.isOverdue(d.txn(3)!, today: "2026-12-08"))
     }
 }
+
+final class CategorySearchTests: XCTestCase {
+    func data() -> AppData {
+        makeData([
+            T(1, "2026-10-03", "Amazon", out: 30, cat: "💁🏻‍♂️ Nando"),
+            T(2, "2026-10-04", "Amazon", out: 20, cat: "🛒 Courses & Marché"),
+            T(3, "2026-10-05", "Amazon", out: 10),
+            T(4, "2026-10-06", "Uber", out: 12, cat: "🚖 Uber"),
+            T(5, "2026-10-07", "Deliveroo", out: 25, cat: "🍕 Uber Eats & Restos"),
+        ])
+    }
+    func ids(_ q: String) -> [Int] { TxnSearch.run(data(), query: q).map(\.id) }
+
+    func testIncludeExcludeAndText() {
+        XCTAssertEqual(ids("amazon @nando"), [1])
+        XCTAssertEqual(ids("amazon !@nando"), [3, 2])
+        XCTAssertEqual(ids("@courses-marche"), [2])
+        XCTAssertEqual(ids("@marche"), [2])                       // começo de qualquer palavra
+        XCTAssertEqual(ids("amazon @sem-categoria"), [3])
+        XCTAssertEqual(ids("@nando @courses"), [2, 1])           // várias = qualquer uma delas
+        XCTAssertEqual(ids("@uber"), [4])                         // nome exato não pega Uber Eats
+        XCTAssertEqual(ids("@ube"), [5, 4])
+        XCTAssertEqual(ids("@"), [])                              // ainda escolhendo
+        XCTAssertEqual(ids("30 @nando"), [1])
+    }
+    func testSuggestions() {
+        let s = TxnSearch.categorySuggestions("amazon @na")
+        XCTAssertEqual(s.map(\.cat), ["💁🏻‍♂️ Nando"])
+        XCTAssertEqual(s.first?.completion, "amazon @nando ")
+        let ex = TxnSearch.categorySuggestions("amazon !@cour")
+        XCTAssertEqual(ex.first?.completion, "amazon !@courses-marche ")
+        XCTAssertTrue(ex.first!.exclude)
+        XCTAssertEqual(TxnSearch.categorySuggestions("amazon @").count, Categories.all.count + 1)
+        XCTAssertTrue(TxnSearch.categorySuggestions("amazon @nando ").isEmpty)  // já escolheu
+        XCTAssertTrue(TxnSearch.categorySuggestions("amazon").isEmpty)
+    }
+}
