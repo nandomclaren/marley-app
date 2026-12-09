@@ -391,6 +391,7 @@ struct TxnEditor: View {
             acct = sides.from.acct; toAcct = sides.to.acct; catTouched = true
         } else if let t = editing, t.isSplit {
             let parts = Groups.members(store.data, store.data.txn(t.id) ?? t)
+            if let rid = Groups.splitReceipt(in: parts) { receiptImage = ReceiptStore.load(rid) }
             kind = t.isIncome ? .income : .out
             amountText = Calc.format(parts.reduce(0) { $0 + $1.amount })
             desc = t.desc; date = Day.date(t.date) ?? Date(); acct = Accounts.all.contains(t.acct) ? t.acct : "Revolut"
@@ -435,8 +436,21 @@ struct TxnEditor: View {
         } else {
             let final = splitting ? (resolvedLines ?? []) : [Groups.SplitLine(cat: cat, amount: amount)]
             guard !final.isEmpty else { return }
+            let receipt: Groups.ReceiptEdit
+            if !receiptChanged {
+                receipt = .keep
+            } else if let image = receiptImage {
+                guard let id = ReceiptStore.save(image) else {
+                    receiptNote = "Não consegui salvar a foto. Tente novamente."
+                    return
+                }
+                receipt = .set(id)
+            } else {
+                receipt = .remove
+            }
+            // Não apague a foto anterior: o Desfazer e os backups ainda podem referenciá-la.
             store.saveSplit(replacing: existing, date: ds, desc: d, acct: acct, notes: n, isIncome: isIncome, uncertain: uncertain, lines: final,
-                            recurring: !splitting && recurring)
+                            recurring: !splitting && recurring, receipt: receipt)
         }
         if let dr = draft { CaptureCenter.shared.remove(dr.id) }
         dismiss()
