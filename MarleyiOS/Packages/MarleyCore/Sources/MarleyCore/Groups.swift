@@ -19,6 +19,10 @@ extension Txn {
     }
     public var isTransfer: Bool { transferKey != nil }
     public var isSplit: Bool { splitKey != nil }
+    public var receiptId: String? {
+        get { raw["receipt"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+        set { raw["receipt"] = newValue.map { .string($0) } }
+    }
 }
 
 public enum Groups {
@@ -80,10 +84,27 @@ public enum Groups {
         ((total - lines.reduce(0) { $0 + $1.amount }) * 100).rounded() / 100
     }
 
+    public enum ReceiptEdit: Sendable {
+        case keep
+        case set(String)
+        case remove
+    }
+
+    /// The receipt belongs to the purchase, not to the category part used to open it.
+    public static func splitReceipt(in parts: [Txn]) -> String? {
+        parts.lazy.compactMap(\.receiptId).first
+    }
+
     /// Saves one purchase as one transaction per category line. `existing` is what is being replaced: nothing (new),
     /// a plain transaction, or the parts of a split. Ids are reused in order; with a single line it is a plain transaction again.
     public static func saveSplit(_ d: inout AppData, replacing existing: [Txn], date: String, desc: String, acct: String,
-                                 notes: String, isIncome: Bool, uncertain: Bool, lines: [SplitLine]) {
+                                 notes: String, isIncome: Bool, uncertain: Bool, lines: [SplitLine], receipt: ReceiptEdit = .keep) {
+        let receiptId: String?
+        switch receipt {
+        case .keep: receiptId = splitReceipt(in: existing)
+        case .set(let id): receiptId = id
+        case .remove: receiptId = nil
+        }
         let key = lines.count > 1 ? (existing.lazy.compactMap(\.splitKey).first ?? newKey()) : nil
         let cleared = existing.first.map { $0.cleared && $0.acct == acct } ?? false
         var made: [Txn] = []
@@ -94,6 +115,7 @@ public enum Groups {
             t.warning = uncertain; t.recurring = false; t.cleared = cleared
             if t.style == "fixed" || t.style == "warning" { t.style = "normal" }
             t.transferKey = nil; t.splitKey = key
+            t.receiptId = i == 0 ? receiptId : nil
             made.append(t)
         }
         replace(&d, existing, with: made)

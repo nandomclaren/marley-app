@@ -325,12 +325,12 @@ final class AppStore {
         if fresh.isEmpty { save() } else { undoable("Transferência alterada", save) }
     }
     func saveSplit(replacing existing: [Txn], date: String, desc: String, acct: String, notes: String, isIncome: Bool, uncertain: Bool,
-                   lines: [Groups.SplitLine], recurring: Bool = false) {
+                   lines: [Groups.SplitLine], recurring: Bool = false, receipt: Groups.ReceiptEdit = .keep) {
         let fresh = existing.compactMap { data.txn($0.id) }
         let single = lines.count == 1 ? lines[0].cat : nil
         let change = {
             self.edit { d in
-                Groups.saveSplit(&d, replacing: fresh, date: date, desc: desc, acct: acct, notes: notes, isIncome: isIncome, uncertain: uncertain, lines: lines)
+                Groups.saveSplit(&d, replacing: fresh, date: date, desc: desc, acct: acct, notes: notes, isIncome: isIncome, uncertain: uncertain, lines: lines, receipt: receipt)
                 if recurring, lines.count == 1, let id = fresh.first?.id { d.update(id) { $0.recurring = true } }
             }
         }
@@ -339,7 +339,7 @@ final class AppStore {
     }
     /// Liga (ou desliga) a foto do recibo guardada neste iPhone a uma transação.
     func setReceipt(_ id: Int, _ receipt: String?) {
-        edit { d in d.update(id) { $0.raw["receipt"] = receipt.map { .string($0) } } }
+        edit { d in d.update(id) { $0.receiptId = receipt } }
     }
     func deleteGroup(_ t: Txn) { undoable(t.isTransfer ? "Transferência apagada" : "Compra dividida apagada") { edit { Groups.delete(&$0, t) } } }
     /// Partes de uma compra dividida (vazio para transações simples), para as listas.

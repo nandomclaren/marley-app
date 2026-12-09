@@ -21,10 +21,6 @@ enum ReceiptStore {
     static func delete(_ id: String) { try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(id).jpg")) }
 }
 
-extension Txn {
-    var receiptId: String? { raw["receipt"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
-}
-
 extension UIImage {
     func scaledDown(maxSide: CGFloat) -> UIImage {
         let side = max(size.width, size.height)

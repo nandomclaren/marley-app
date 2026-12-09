@@ -80,6 +80,50 @@ final class GroupsTests: XCTestCase {
         XCTAssertEqual(d.txns.filter(\.isSplit).count, 1) // a reconciliada fica
     }
 
+    func testSplitReceiptSurvivesSavingAndReopeningFromEitherPart() throws {
+        var d = base()
+        let lines: [Groups.SplitLine] = [.init(cat: "a", amount: 12), .init(cat: "b", amount: 8)]
+        let firstId = d.nextId
+        Groups.saveSplit(&d, replacing: [], date: "2026-11-05", desc: "Teste", acct: "Revolut", notes: "",
+                         isIncome: false, uncertain: false, lines: lines, receipt: .set("foto-1"))
+
+        // Reopens from the stored document, not the editor's in-memory state.
+        d = try AppData.parse(d.serialized())
+        let first = try XCTUnwrap(d.txn(firstId))
+        let parts = Groups.members(d, first)
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertEqual(parts.map(\.receiptId), ["foto-1", nil])
+        for part in parts {
+            XCTAssertEqual(Groups.splitReceipt(in: Groups.members(d, part)), "foto-1")
+        }
+
+        // Replacing and removing the photo affect the entire purchase; a prior snapshot stays valid.
+        let previous = d
+        Groups.saveSplit(&d, replacing: parts, date: first.date, desc: first.desc, acct: first.acct, notes: "",
+                         isIncome: false, uncertain: false, lines: lines, receipt: .set("foto-2"))
+        let edited = Groups.members(d, try XCTUnwrap(d.txn(firstId)))
+        XCTAssertEqual(edited.map(\.receiptId), ["foto-2", nil])
+        XCTAssertEqual(previous.txn(firstId)?.receiptId, "foto-1")
+        Groups.saveSplit(&d, replacing: edited, date: first.date, desc: first.desc, acct: first.acct, notes: "",
+                         isIncome: false, uncertain: false, lines: lines, receipt: .remove)
+        XCTAssertNil(Groups.splitReceipt(in: Groups.members(d, try XCTUnwrap(d.txn(firstId)))))
+    }
+
+    func testReceiptStaysAttachedWhenSplittingAndCollapsingPurchase() throws {
+        var d = base()
+        d.update(2) { $0.receiptId = "foto-original" }
+        let plain = try XCTUnwrap(d.txn(2))
+        Groups.saveSplit(&d, replacing: [plain], date: plain.date, desc: plain.desc, acct: plain.acct, notes: "",
+                         isIncome: false, uncertain: false, lines: [.init(cat: "a", amount: 12), .init(cat: "b", amount: 8)])
+        let parts = Groups.members(d, try XCTUnwrap(d.txn(2)))
+        XCTAssertEqual(parts.map(\.receiptId), ["foto-original", nil])
+        Groups.saveSplit(&d, replacing: parts, date: plain.date, desc: plain.desc, acct: plain.acct, notes: "",
+                         isIncome: false, uncertain: false, lines: [.init(cat: "a", amount: 20)])
+        let collapsed = try XCTUnwrap(d.txn(2))
+        XCTAssertFalse(collapsed.isSplit)
+        XCTAssertEqual(collapsed.receiptId, "foto-original")
+    }
+
     func testUnknownFieldsSurviveSerialization() throws {
         var d = base()
         Groups.saveTransfer(&d, replacing: [], date: "2026-11-05", from: "Revolut", to: "Swile", amount: 25, desc: "x", notes: "")
