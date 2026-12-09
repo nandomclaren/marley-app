@@ -41,7 +41,7 @@ struct FluxoView: View {
                 // busca em todos os meses
                 SearchResultsSections(results: TxnSearch.run(store.data, query: query)) { t in txnRow(t, balance: nil, showDate: true) }
               } else {
-                Section { summary(raw) }
+                Section { summary(raw).background(HideSearchOnAppear()) }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if !CaptureCenter.shared.drafts.isEmpty {
                     Section { ReviewBanner(count: CaptureCenter.shared.drafts.count) { showReview = true } }

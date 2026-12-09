@@ -26,6 +26,7 @@ struct ContasView: View {
                 Section {
                     Picker("Conta", selection: $acct) { ForEach(Accounts.all, id: \.self) { Text("\(Accounts.icon($0)) \($0)").tag($0) } }
                         .pickerStyle(.segmented)
+                        .background(HideSearchOnAppear())
                     HStack(spacing: 10) {
                         StatCard(title: "Working Balance", value: s.working)
                         StatCard(title: "✓ Cleared", value: s.cleared, tint: .moneyIn)
