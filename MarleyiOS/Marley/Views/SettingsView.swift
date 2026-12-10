@@ -146,11 +146,31 @@ struct CaptureSetupView: View {
                 Text("A compra fica só neste iPhone até você confirmar: nada é lançado nem enviado ao Gist sozinho. Se um pagamento for recusado, a automação às vezes dispara mesmo assim — é só descartar.")
             }
             Section {
+                let log = CaptureCenter.shared.recentLog
+                if log.isEmpty { Text("Nenhuma chamada ainda.").foregroundStyle(.secondary) }
+                ForEach(log.prefix(15)) { e in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(Capture.prettyMerchant(e.merchant)).lineLimit(1)
+                            Spacer()
+                            Text(e.amountText).monospacedDigit()
+                        }
+                        Text("\(e.at.formatted(date: .abbreviated, time: .shortened)) · \(e.card.isEmpty ? "Siri" : e.card) · \(label(e.outcome))")
+                            .font(.caption).foregroundStyle(e.outcome == .saved ? Color.secondary : Color.orange)
+                    }
+                }
+            } header: { Text("Últimas chamadas") } footer: {
+                Text("Cada vez que a Carteira (ou a Siri) chamou o Marley. Se um pagamento não está aqui, o iOS não chegou a rodar a automação.")
+            }
+            Section {
                 Text("Diga **\"Registrar compra no Marley\"** e responda o valor e o lugar. Também dá para pôr no **botão de Ação** (Ajustes → Botão de Ação → Atalho → Registrar compra).")
             } header: { Text("Pela Siri ou pelo botão de Ação") }
         }
         .navigationTitle("Apple Pay → Marley")
         .navigationBarTitleDisplayMode(.inline)
+    }
+    func label(_ o: CaptureLogEntry.Outcome) -> String {
+        switch o { case .saved: return "guardada"; case .repeated: return "repetida (ignorada)"; case .badAmount: return "valor não entendido" }
     }
     func step(_ n: Int, _ text: LocalizedStringKey) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {

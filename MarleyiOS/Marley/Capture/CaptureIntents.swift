@@ -34,12 +34,14 @@ struct LogPurchaseIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let parsed = Capture.parseAmount(amount), parsed.value > 0 else {
+            CaptureCenter.shared.log(CaptureLogEntry(amountText: amount, merchant: merchant, card: card ?? "", outcome: .badAmount))
             throw CaptureIntentError(message: "Não entendi o valor \"\(amount)\".")
         }
         let name = merchant.trimmingCharacters(in: .whitespacesAndNewlines)
         let draft = CaptureDraft(date: Day.string(date ?? Date()), merchant: name.isEmpty ? "Compra" : name, amount: parsed.value,
                                  isIncome: isIncome || parsed.negative, card: card ?? "", source: card == nil ? "siri" : "carteira")
         let added = CaptureCenter.shared.add(draft)
+        CaptureCenter.shared.log(CaptureLogEntry(amountText: amount, merchant: draft.merchant, card: draft.card, outcome: added ? .saved : .repeated))
         let label = "\(Money.eur(parsed.value)) · \(Capture.prettyMerchant(draft.merchant))"
         return .result(dialog: IntentDialog(stringLiteral: added ? "Guardado em A revisar: \(label)" : "Já estava em A revisar: \(label)"))
     }

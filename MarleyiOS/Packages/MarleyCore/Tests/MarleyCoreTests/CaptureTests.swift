@@ -68,6 +68,12 @@ final class CaptureTests: XCTestCase {
         XCTAssertFalse(inbox.add(CaptureDraft(date: "2026-12-08", merchant: "MONOPRIX", amount: 8.3, source: "wallet")))
         XCTAssertTrue(inbox.add(CaptureDraft(date: "2026-12-08", merchant: "Monoprix", amount: 9, source: "wallet")))
         XCTAssertEqual(inbox.load().count, 2)
+        // mesma loja e valor, outro cartão (parte no Swile, parte no Revolut): é outra compra
+        XCTAssertTrue(inbox.add(CaptureDraft(date: "2026-12-08", merchant: "Monoprix", amount: 9, card: "Swile", source: "wallet")))
+        inbox.remove(inbox.load().first { $0.card == "Swile" }!.id)
+        inbox.log(CaptureLogEntry(amountText: "€9,00", merchant: "Monoprix", card: "Revolut", outcome: .saved))
+        inbox.log(CaptureLogEntry(amountText: "x", merchant: "Y", card: "", outcome: .badAmount))
+        XCTAssertEqual(inbox.loadLog().map(\.outcome), [.badAmount, .saved])
         inbox.remove(a.id)
         XCTAssertEqual(inbox.load().map(\.amount), [9])
         try? FileManager.default.removeItem(at: dir)

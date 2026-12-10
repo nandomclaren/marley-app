@@ -51,6 +51,34 @@ public struct CaptureInbox: Sendable {
         all.removeAll { $0.id == id }
         save(all)
     }
+
+    // MARK: Registro: cada vez que a Carteira/Siri chamou o Marley, e o que aconteceu (últimas 50)
+
+    public var logFile: URL { file.deletingLastPathComponent().appendingPathComponent("capture-log.json") }
+    public func loadLog() -> [CaptureLogEntry] {
+        guard let d = try? Data(contentsOf: logFile) else { return [] }
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .millisecondsSince1970
+        return (try? dec.decode([CaptureLogEntry].self, from: d)) ?? []
+    }
+    public func log(_ e: CaptureLogEntry) {
+        var all = loadLog()
+        all.insert(e, at: 0)
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .millisecondsSince1970
+        try? enc.encode(Array(all.prefix(50))).write(to: logFile, options: .atomic)
+    }
+}
+
+public struct CaptureLogEntry: Codable, Equatable, Sendable, Identifiable {
+    public enum Outcome: String, Codable, Sendable { case saved, repeated, badAmount }
+    public var id: String
+    public var at: Date
+    public var amountText: String
+    public var merchant: String
+    public var card: String
+    public var outcome: Outcome
+    public init(at: Date = Date(), amountText: String, merchant: String, card: String, outcome: Outcome) {
+        id = UUID().uuidString; self.at = at; self.amountText = amountText; self.merchant = merchant; self.card = card; self.outcome = outcome
+    }
 }
 
 public enum Capture {
@@ -58,6 +86,7 @@ public enum Capture {
     static func isRepeat(_ d: CaptureDraft, of all: [CaptureDraft]) -> Bool {
         all.contains {
             abs($0.amount - d.amount) < 0.005 && $0.isIncome == d.isIncome && normalize($0.merchant) == normalize(d.merchant)
+                && normalize($0.card) == normalize(d.card)   // mesma loja e valor, mas noutro cartão, é outra compra
                 && abs($0.createdAt.timeIntervalSince(d.createdAt)) < 5 * 60
         }
     }

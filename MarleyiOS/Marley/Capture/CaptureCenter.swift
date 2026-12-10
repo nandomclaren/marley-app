@@ -26,6 +26,10 @@ final class CaptureCenter {
         reload()
         return added
     }
+    /// Registro das últimas chamadas da Carteira/Siri (para entender quando uma compra não aparece).
+    func log(_ e: CaptureLogEntry) { inbox.log(e) }
+    var recentLog: [CaptureLogEntry] { inbox.loadLog() }
+
     func remove(_ id: String) {
         inbox.remove(id)
         reload()
