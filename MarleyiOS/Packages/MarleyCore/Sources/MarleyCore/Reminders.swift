@@ -65,20 +65,101 @@ public enum Reminders {
                                        body: "\(reviewCount) compra\(reviewCount == 1 ? "" : "s") do Apple Pay esperando você.", link: "marley://review"))
         }
 
-        // 4. Resumo da semana: domingo às 19h.
+        // 4. Resumo da semana: domingo às 19h, comparando o gasto do dia a dia com o normal.
         if prefs.weekly {
             var sunday = today
             while Day.weekday(sunday) != 1 || !notPast(sunday, weeklyHour) { sunday = Day.addDays(sunday, 1) }
-            let monday = Day.addDays(sunday, -6)
-            let week = d.txns.filter { $0.date >= monday && $0.date <= min(sunday, today) && $0.style != "opening" && !$0.cat.isEmpty && $0.out > 0 }
-            let spent = week.reduce(0) { $0 + $1.out }
-            let month = String(sunday.prefix(7))
-            let over = Ledger.categoryLines(d, month: month).filter { $0.available < -0.004 }.map { Categories.name($0.cat) }
-            var body = week.isEmpty ? "Nenhum gasto lançado nesta semana até agora." : "\(Money.eur(spent)) em \(week.count) compra\(week.count == 1 ? "" : "s") desde segunda."
-            body += " A Alocar: \(Money.eur(Ledger.aAlocar(d, today: today)))."
-            if !over.isEmpty { body += " Estouradas: \(over.prefix(3).joined(separator: ", "))\(over.count > 3 ? "…" : "")." }
-            out.append(PlannedReminder(id: "weekly", day: sunday, hour: weeklyHour, minute: 0, title: "Resumo da semana", body: body, link: "marley://budget"))
+            let w = weekSummary(d, sunday: sunday, today: today)
+            out.append(PlannedReminder(id: "weekly", day: sunday, hour: weeklyHour, minute: 0, title: w.title, body: w.body, link: "marley://budget"))
         }
         return out.sorted { ($0.day, $0.hour, $0.id) < ($1.day, $1.hour, $1.id) }
+    }
+
+    // MARK: Resumo da semana
+
+    public struct CategoryDelta: Equatable, Sendable { public let cat: String; public let delta: Double }
+    public struct WeekSummary: Equatable, Sendable {
+        public let monday: String
+        /// Último dia contado: domingo, ou hoje se a semana ainda não acabou quando o aviso foi montado.
+        public let through: String
+        /// Gasto do dia a dia (com categoria, sem contas fixas/recorrentes, parcelas e transferências).
+        public let spent: Double
+        public let count: Int
+        /// Média do mesmo trecho (segunda até o mesmo dia) nas semanas anteriores; nil com menos de 3 semanas de histórico.
+        public let normal: Double?
+        public let weeks: Int
+        /// A categoria que mais passou do normal nesta semana.
+        public let topRise: CategoryDelta?
+        public let overspent: Int
+        public let aAlocar: Double
+
+        public var change: Double? { guard let n = normal, n > 0.5 else { return nil }; return (spent - n) / n }
+
+        public var title: String {
+            guard let c = change else { return "Resumo da semana" }
+            let pct = Int((abs(c) * 100).rounded())
+            if pct < 5 { return "Semana dentro do normal" }
+            return c > 0 ? "Semana \(pct)% acima do normal" : "Semana \(pct)% abaixo do normal"
+        }
+        public var body: String {
+            let partial = Day.weekday(through) != 1
+            let span = partial ? " (até \(Self.weekdayName(through)))" : ""
+            var b = count == 0 ? "Nenhum gasto do dia a dia nesta semana\(span)."
+                : "\(Money.eur(spent)) no dia a dia\(span), em \(count) compra\(count == 1 ? "" : "s")"
+            if count > 0 { b += normal.map { "; o normal é \(Money.eur($0))." } ?? "." }
+            if let r = topRise { b += " Maior alta: \(Categories.name(r.cat)) +\(Money.eur(r.delta))." }
+            b += " A Alocar \(Money.eur(aAlocar))"
+            b += overspent > 0 ? " · \(overspent) categoria\(overspent == 1 ? "" : "s") estourada\(overspent == 1 ? "" : "s")." : "."
+            return b
+        }
+        static func weekdayName(_ d: String) -> String {
+            ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][max(0, min(6, Day.weekday(d) - 1))]
+        }
+    }
+
+    /// Gasto "do dia a dia": o que varia de semana para semana (contas fixas e parcelas distorcem a comparação).
+    static func isDayToDay(_ t: Txn) -> Bool {
+        t.style != "opening" && !t.cat.isEmpty && !t.isTransfer && !t.isRecurringKind && Installments.parse(t.desc) == nil
+    }
+
+    public static func weekSummary(_ d: AppData, sunday: String, today: String, weeksBack: Int = 8) -> WeekSummary {
+        let monday = Day.addDays(sunday, -6)
+        let through = min(sunday, max(today, monday))
+        let span = Day.daysBetween(monday, through)
+        let daily = d.txns.filter(isDayToDay)
+        func spend(_ from: String, _ to: String) -> (total: Double, count: Int, byCat: [String: Double]) {
+            var total = 0.0, count = 0, byCat: [String: Double] = [:]
+            for t in daily where t.date >= from && t.date <= to {
+                total += t.out - t.in_; byCat[t.cat, default: 0] += t.out - t.in_
+                if t.out > 0 { count += 1 }
+            }
+            return (total, count, byCat)
+        }
+        let now = spend(monday, through)
+        // histórico: só semanas inteiras depois do mês em que o app começou
+        let firstMonth = d.months.sorted().first { $0 > Ledger.startMonth } ?? String(monday.prefix(7))
+        let firstTxn = d.txns.filter { $0.style != "opening" }.map(\.date).min() ?? monday
+        let historyStart = max(firstMonth + "-01", firstTxn)
+        var totals: [Double] = [], cats: [String: Double] = [:]
+        for k in 1...weeksBack {
+            let m = Day.addDays(monday, -7 * k)
+            guard m >= historyStart else { break }
+            let w = spend(m, Day.addDays(m, span))
+            totals.append(w.total)
+            for (c, v) in w.byCat { cats[c, default: 0] += v }
+        }
+        let enough = totals.count >= 3
+        let normal = enough ? totals.reduce(0, +) / Double(totals.count) : nil
+        var top: CategoryDelta?
+        if enough {
+            for (c, v) in now.byCat {
+                let delta = v - (cats[c] ?? 0) / Double(totals.count)
+                if delta > 20, delta > (top?.delta ?? 0) { top = CategoryDelta(cat: c, delta: (delta * 100).rounded() / 100) }
+            }
+        }
+        let over = Ledger.categoryLines(d, month: String(through.prefix(7))).filter { $0.available < -0.004 }.count
+        return WeekSummary(monday: monday, through: through, spent: (now.total * 100).rounded() / 100, count: now.count,
+                           normal: normal.map { ($0 * 100).rounded() / 100 }, weeks: totals.count, topRise: top,
+                           overspent: over, aAlocar: Ledger.aAlocar(d, today: today))
     }
 }
